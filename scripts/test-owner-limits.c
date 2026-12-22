@@ -72,7 +72,7 @@ int main(void)
   check("hard zero stays unlimited", hard, 0);
 
   /* Parse + load round trip via a temp file. */
-  const char* path = "/tmp/opencode/owner-limits-test.conf";
+  const char* path = "/tmp/ps4-owner-limits-test.conf";
   FILE* f = fopen(path, "w");
   if (f == NULL)
   {
@@ -91,7 +91,7 @@ int main(void)
   check("parsed soft from default_*", soft, 11 * mib);
   check("parsed hard from prefix", hard, 222 * mib);
   check("missing file still resolves defaults via load",
-        ({ uint64_t s2, h2; ps4owner_load_limits("/tmp/opencode/does-not-exist.conf", "script.foo",
+        ({ uint64_t s2, h2; ps4owner_load_limits("/tmp/ps4-owner-limits-missing.conf", "script.foo",
                                                  &s2, &h2);
            s2; }),
         64 * mib);

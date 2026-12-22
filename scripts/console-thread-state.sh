@@ -27,7 +27,7 @@ log() { printf '\033[1;36m[thread-state]\033[0m %s\n' "$*"; }
 die() { printf '\033[1;31m[thread-state]\033[0m %s\n' "$*" >&2; exit 1; }
 
 mkdir -p "$(dirname "$OUT")"
-MARKER="$(mktemp /tmp/opencode/thread-dump.XXXXXX)"
+MARKER="$(mktemp "${TMPDIR:-/tmp}/thread-dump.XXXXXX")"
 trap 'rm -f "$MARKER"' EXIT
 : >"$MARKER"
 

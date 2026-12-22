@@ -9,7 +9,7 @@
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-OUT="${OUT:-/tmp/opencode/thread_budget_test}"
+OUT="${OUT:-${TMPDIR:-/tmp}/thread_budget_test}"
 CXX="${CXX:-g++}"
 HEADER_DIR="${THREAD_BUDGET_HEADER_DIR:-}"
 

@@ -108,6 +108,16 @@ include_directories(BEFORE SYSTEM ${PS4SDK}/include/orbis ${PS4SDK}/include/c++/
 # PS4_REPO_ROOT was resolved above for the prefix map.
 set(GLSHIM_LIB "${PS4_REPO_ROOT}/tools/gnm-engine/glshim/libglshim.a")
 set(OPENGNM_LIB "${OPENGNM_PATH}/libopengnm.a")
+# Only link dependency archives that already exist.  Early dependency
+# try_compiles (FreeType, curl, ...) include this toolchain file before
+# lzma/ssl/crypto have been built, and unconditional -l flags make those
+# probes fail.  Once the deps are present the same libraries are picked up.
+set(PS4_DEP_LINK_LIBS "")
+foreach(dep lzma ssl crypto)
+  if(EXISTS "${DEPS_PS4}/lib/lib${dep}.a")
+    list(APPEND PS4_DEP_LINK_LIBS "${dep}")
+  endif()
+endforeach()
 # Only the Kodi executable needs our renderer.  External dependency builds
 # (FreeType, FFmpeg, ...) also load this toolchain for compiler checks; if
 # the archives are not present yet, do not make their link tests depend on
@@ -115,10 +125,10 @@ set(OPENGNM_LIB "${OPENGNM_PATH}/libopengnm.a")
 if(EXISTS "${GLSHIM_LIB}" AND EXISTS "${OPENGNM_LIB}")
   link_libraries(${GLSHIM_LIB} ${OPENGNM_LIB} SceGnmDriver SceVideoOut SceAudioOut ScePad
                  SceUserService SceSysmodule SceSystemService SceNet
-                 SceNetCtl SceHttp SceSsl SceLncUtil lzma ssl crypto)
+                 SceNetCtl SceHttp SceSsl SceLncUtil ${PS4_DEP_LINK_LIBS})
 else()
   link_libraries(SceAudioOut ScePad SceUserService SceSysmodule SceSystemService
-                 SceNet SceNetCtl SceHttp SceSsl SceLncUtil lzma ssl crypto)
+                 SceNet SceNetCtl SceHttp SceSsl SceLncUtil ${PS4_DEP_LINK_LIBS})
 endif()
 
 # PS4 libc provides iconv in libc.a; skip CMake's link test which

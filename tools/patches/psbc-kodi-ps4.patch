@@ -292,3 +292,79 @@ index b21c323..bc95c7a 100644
  	struct radv_shader_args rshargs = {0};
  	radv_declare_shader_args(
  	    gfxlevel, &rshinfo, opts.stage, MESA_SHADER_NONE, &rshargs
+diff --git a/src/amd/vulkan/nir/radv_nir_apply_pipeline_layout.c b/src/amd/vulkan/nir/radv_nir_apply_pipeline_layout.c
+index 78e673e..2c479fe 100644
+--- a/src/amd/vulkan/nir/radv_nir_apply_pipeline_layout.c
++++ b/src/amd/vulkan/nir/radv_nir_apply_pipeline_layout.c
+@@ -72,6 +72,25 @@ load_desc_ptr(nir_builder *b, apply_layout_state *state, unsigned set)
+    return get_scalar_arg(b, 1, state->args->descriptor_sets[set]);
+ }
+ 
++static nir_ssa_def *
++load_desc_ptr_64(nir_builder *b, apply_layout_state *state, unsigned set)
++{
++   const struct radv_userdata_locations *user_sgprs_locs = &state->info->user_sgprs_locs;
++   if (user_sgprs_locs->shader_data[AC_UD_INDIRECT_DESCRIPTOR_SETS].sgpr_idx != -1) {
++      nir_ssa_def *pair = get_scalar_arg(b, 2, state->args->descriptor_sets[0]);
++      nir_ssa_def *base =
++         nir_pack_64_2x32_split(b, nir_channel(b, pair, 0), nir_channel(b, pair, 1));
++      nir_ssa_def *ptr = nir_load_smem_amd(b, 2, base, nir_imm_int(b, set * 4));
++      return nir_pack_64_2x32_split(b, nir_channel(b, ptr, 0), nir_channel(b, ptr, 1));
++   }
++
++   assert(state->args->descriptor_sets[set].used);
++   assert(state->args->descriptor_sets_hi[set].used);
++   nir_ssa_def *lo = get_scalar_arg(b, 1, state->args->descriptor_sets[set]);
++   nir_ssa_def *hi = get_scalar_arg(b, 1, state->args->descriptor_sets_hi[set]);
++   return nir_pack_64_2x32_split(b, lo, hi);
++}
++
+ static void
+ visit_vulkan_resource_index(nir_builder *b, apply_layout_state *state, nir_intrinsic_instr *intrin)
+ {
+@@ -237,7 +256,7 @@ get_sampler_desc(nir_builder *b, apply_layout_state *state, nir_deref_instr *der
+    if (non_uniform)
+       return nir_iadd(b, load_desc_ptr(b, state, desc_set), index_offset);
+ 
+-   nir_ssa_def *addr = load_desc_ptr(b, state, desc_set);
++   nir_ssa_def *addr = load_desc_ptr_64(b, state, desc_set);
+    nir_ssa_def *desc = nir_load_smem_amd(b, size, addr, index_offset, .align_mul = size * 4u);
+ 
+    /* 3 plane formats always have same size and format for plane 1 & 2, so
+diff --git a/src/amd/vulkan/radv_shader_args.c b/src/amd/vulkan/radv_shader_args.c
+index d67faa7..67e3f3e 100644
+--- a/src/amd/vulkan/radv_shader_args.c
++++ b/src/amd/vulkan/radv_shader_args.c
+@@ -86,12 +86,12 @@ static void
+ add_descriptor_set(struct radv_shader_args *args, enum ac_arg_type type, struct ac_arg *arg,
+                    uint32_t set)
+ {
+-   // HACK: this tells ACO the descriptor set is 1 DWORD long when it's actually 2.
+-   // without this it won't compile the shader
++   // A descriptor set is a 64-bit pointer spread over two user SGPRs.  Declare
++   // both halves as tracked arguments (the low half in `arg`, the high half in
++   // descriptor_sets_hi[set]) so ACO keeps the whole pair live instead of
++   // reusing the second SGPR for constants before the descriptor loads.
+    ac_add_arg(&args->ac, AC_ARG_SGPR, 1, type, arg);
+-   // HACK: this is also needed for the compiler to work without modifications.
+-   // it just reserves the other 32 bits of a descriptor set (which is a pointer, 64 bits)
+-   ac_add_arg(&args->ac, AC_ARG_SGPR, 1, type, NULL);
++   ac_add_arg(&args->ac, AC_ARG_SGPR, 1, type, &args->descriptor_sets_hi[set]);
+ 
+    struct radv_userdata_info *ud_info = &args->user_sgprs_locs.descriptor_sets[set];
+    ud_info->sgpr_idx = args->num_user_sgprs;
+diff --git a/src/amd/vulkan/radv_shader_args.h b/src/amd/vulkan/radv_shader_args.h
+index 22660af..5a01109 100644
+--- a/src/amd/vulkan/radv_shader_args.h
++++ b/src/amd/vulkan/radv_shader_args.h
+@@ -33,6 +33,10 @@ struct radv_shader_args {
+    struct ac_shader_args ac;
+ 
+    struct ac_arg descriptor_sets[MAX_SETS];
++   /* High 32 bits of the 64-bit descriptor set pointer (same user SGPR pair
++    * as descriptor_sets[set]).  Kept as a real argument so ACO's register
++    * allocator knows the second SGPR is live and cannot reuse it. */
++   struct ac_arg descriptor_sets_hi[MAX_SETS];
+    /* User data 2/3. same as ring_offsets but for task shaders. */
+    struct ac_arg task_ring_offsets;
+ 

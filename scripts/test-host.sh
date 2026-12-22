@@ -38,6 +38,7 @@ run "ps4debug-ng-protocol" python3 ./scripts/test-ps4debug-ng-protocol.py
 run "release-paths" ./scripts/test-release-paths.sh
 run "port-manifests" python3 ./scripts/test-port-manifests.py
 run "support-modules" python3 ./scripts/check-support-modules.py
+run "toolchain-patches" python3 ./scripts/test-toolchain-patches.py
 run "package-contract" ./scripts/test-package-contract.sh
 run "release-audit" ./scripts/test-release-audit.sh
 

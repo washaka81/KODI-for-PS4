@@ -41,6 +41,10 @@ fi
 
 log() { printf '\033[1;36m[build]\033[0m %s\n' "$*"; }
 
+TOOLCHAIN="${PS4SDK:-${OO_PS4_TOOLCHAIN:-$HOME/ps4sdk/OpenOrbis/PS4Toolchain}}"
+log "patching PS4 toolchain runtime libraries ($TOOLCHAIN)"
+"$REPO_ROOT/scripts/patch-toolchain.sh" --toolchain "$TOOLCHAIN"
+
 [[ -d "$BUILD_DIR" ]] || die_noop=1
 if [[ ! -f "$BUILD_DIR/CMakeCache.txt" ]]; then
   printf '\033[1;31m[fail]\033[0m no build tree at %s — run scripts/configure-kodi-ps4.sh first\n' "$BUILD_DIR" >&2

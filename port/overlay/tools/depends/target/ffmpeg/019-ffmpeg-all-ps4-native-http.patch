@@ -411,7 +411,7 @@ available when the /data/kodi-ps4/native-http toggle is absent.
 +    ps4http_log("open enter flags=0x%x url=%.200s", flags, url);
 +
 +    const char* user_agent =
-+        "Mozilla/5.0 (PlayStation 4 12.00) AppleWebKit/605.1.15 (KHTML, like Gecko)";
++        "Mozilla/5.0 (PlayStation 4) AppleWebKit/605.1.15 (KHTML, like Gecko)";
 +    int64_t timeout = 0;
 +    AVDictionaryEntry* entry = NULL;
 +    if (options)

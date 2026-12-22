@@ -7,7 +7,7 @@
 #   ps4-addon-crt.o        module_start/.init_array (C; see ps4-addon-crt.c)
 #   ps4-addon-newdelete.o  operator new/delete glue (thin C++ TU)
 #   crtprx.o               GoldHEN PRX entry
-#   libc-hostalloc.a       toolchain libc without its allocator objects
+#   libc-hostalloc.a       toolchain libc without its allocator/ioctl objects
 #   ps4-addon-link.x       linker script with init/fini array bounds
 #
 # The add-on is then linked with libps4addonshim.a and libc-hostalloc.a
@@ -57,13 +57,21 @@ log "generando linker script"
 python3 "$REPO_ROOT/scripts/ps4-addon-link.py" --sdk "$TOOLCHAIN" \
   --out "$OUT/ps4-addon-link.x" >/dev/null
 
-log "creando libc-hostalloc.a (sin allocator de la libc)"
+log "creando libc-hostalloc.a (sin allocator ni ioctl de la libc)"
 cp "$TOOLCHAIN/lib/libc.a" "$OUT/libc-hostalloc.a"
+# ioctl.lo defines the varargs ioctl as a shim over _ioctl.  The CRT also
+# defines _ioctl and forwards it to ioctl, so keeping both recurses forever
+# (_ioctl -> ioctl -> _ioctl) until the stack dies: the first write-mode
+# fopen (musl __fdopen -> ioctl(TIOCGWINSZ)) kills the add-on.  Dropping it
+# leaves ioctl to libkernel, the system implementation.
 llvm-ar d "$OUT/libc-hostalloc.a" \
   malloc.lo aligned_alloc.lo lite_malloc.lo malloc_usable_size.lo \
-  memalign.lo posix_memalign.lo >/dev/null
+  memalign.lo posix_memalign.lo ioctl.lo >/dev/null
 if llvm-nm "$OUT/libc-hostalloc.a" 2>/dev/null | grep -Eq ' T (malloc|free|calloc|realloc|posix_memalign)$'; then
   die "libc-hostalloc.a todavía define allocator"
+fi
+if llvm-nm "$OUT/libc-hostalloc.a" 2>/dev/null | grep -Eq ' T ioctl$'; then
+  die "libc-hostalloc.a todavía define ioctl (recursión con _ioctl del CRT)"
 fi
 
 log "listo: $OUT"

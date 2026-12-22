@@ -10,7 +10,7 @@ set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 AUDIT="$REPO_ROOT/scripts/release-audit.sh"
-TMP="$(mktemp -d /tmp/opencode/release-audit-test.XXXXXX)"
+TMP="$(mktemp -d "${TMPDIR:-/tmp}/release-audit-test.XXXXXX")"
 trap 'rm -rf "$TMP"' EXIT
 
 printf 'PS4_MEM_CANARY\n/home/test/proyectos/kodips4\n' >"$TMP/bad.elf"

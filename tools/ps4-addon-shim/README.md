@@ -17,7 +17,7 @@ Build:
 Link an add-on:
 
 ```sh
-./scripts/link-ps4-addon.sh --archive pvr.iptvsimple.a --out out/pvr.iptvsimple
+./scripts/link-ps4-addon.sh --archive example-addon.a --out out/example-addon
 ```
 
 The link replaces the toolchain libc allocator objects with this shim

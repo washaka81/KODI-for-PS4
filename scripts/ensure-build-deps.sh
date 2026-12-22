@@ -33,6 +33,13 @@ link "$ROOT/ps4sdk-include-copy" /tmp/ps4sdk-include-copy
 link "${HOME}/kodi-deps-ps4" /tmp/kodi-deps-ps4
 link "$ROOT/kodi-ps4-host-tools" /tmp/kodi-ps4-host-tools
 
+# The FFmpeg pkg-config files add -latomic; the target uses inline atomics, so
+# an empty archive keeps a fresh dependency tree linkable on every host.
+DEPS_PS4="${DEPS_PS4:-${HOME}/kodi-deps-ps4}"
+if [[ -d "$DEPS_PS4/lib" && ! -e "$DEPS_PS4/lib/libatomic.a" ]]; then
+  ar rcs "$DEPS_PS4/lib/libatomic.a"
+fi
+
 if [[ ! -d "$ROOT/kodi-ps4-host-tools" ]]; then
   printf 'ensure-build-deps: host tools missing; run scripts/setup-m1-deps.sh\n' >&2
 fi

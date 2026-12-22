@@ -66,7 +66,7 @@ BANNED_SYMBOLS=(
 )
 
 fail=0
-TMP="$(mktemp -d /tmp/opencode/release-audit.XXXXXX)"
+TMP="$(mktemp -d "${TMPDIR:-/tmp}/release-audit.XXXXXX")"
 trap 'rm -rf "$TMP"' EXIT
 
 # Extract the string table once per artifact; running strings for every

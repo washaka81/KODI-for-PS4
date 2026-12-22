@@ -21,15 +21,16 @@ Only the Python standard library and the `curl` binary are required.
 from __future__ import annotations
 
 import argparse
+import os
 import subprocess
 import threading
 import time
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-USER_AGENT = (
-    "Mozilla/5.0 (PlayStation 4 12.00) AppleWebKit/605.1.15 "
-    "(KHTML, like Gecko)"
+USER_AGENT = os.environ.get(
+    "HLS_PROXY_USER_AGENT",
+    "Mozilla/5.0 (PlayStation 4) AppleWebKit/605.1.15 (KHTML, like Gecko)",
 )
 CURL = [
     "curl",

@@ -8,7 +8,7 @@
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-OUT="${OUT:-/tmp/opencode/ram_heap_test}"
+OUT="${OUT:-${TMPDIR:-/tmp}/ram_heap_test}"
 CXX="${CXX:-g++}"
 PLATFORM_DIR="${PLATFORM_DIR:-$REPO_ROOT/src/kodi/xbmc/platform/ps4}"
 if [[ ! -f "$PLATFORM_DIR/PS4RamHeap.cpp" ]]; then

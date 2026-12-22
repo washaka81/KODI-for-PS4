@@ -26,9 +26,12 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 GUILIB = ROOT / "src/kodi/xbmc/guilib"
 PS4 = ROOT / "src/kodi/xbmc/platform/ps4"
+OVERLAY_PS4 = ROOT / "port/overlay/xbmc/platform/ps4"
 DLL_H = ROOT / "src/kodi/xbmc/addons/binary-addons/DllAddon.h"
 DLL_CPP = ROOT / "src/kodi/xbmc/addons/binary-addons/AddonDll.cpp"
 CMAKELISTS = ROOT / "src/kodi/CMakeLists.txt"
+PERIPHERAL_BUS = ROOT / "src/kodi/xbmc/peripherals/bus/virtual/PeripheralBusApplication.cpp"
+OVERLAY_VIDEO_TRACE = ROOT / "port/overlay/xbmc/cores/VideoPlayer/PS4VideoTrace.h"
 
 FONT_FILES = [
     GUILIB / "GUIFont.h",
@@ -52,6 +55,24 @@ FORBIDDEN_CODE_PATTERNS = [
     r"pvr\.iptvsimple",
     r"pvr\.prxtest",
     r"\bm3u8?\b",
+    r"\bgame\.libretro\b",
+    r"\bgame\.shader\.presets\b",
+    r"\bperipheral\.joystick\b",
+    r"\binputstream\.adaptive\b",
+    r"\bscript\.ps4\.",
+    r"\bservice\.xbmc\.",
+    r"\brepository\.xbmc\.org\b",
+    r"\bskin\.estuary\b",
+    r"\bgame\.controller\.",
+    r"\bmetadata\.",
+    r"\baudioencoder\.",
+    r"\baudiodecoder\.",
+    r"\bvisualization\.",
+    r"\bscreensaver\.",
+    r"\bweather\.",
+    r"\bresource\.images\.",
+    r"\b(?:192\.168|10\.\d{1,3}|172\.(?:1[6-9]|2\d|3[01]))\.\d{1,3}\.\d{1,3}\b",
+    r"\b(?:[0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}\b",
 ]
 
 
@@ -127,7 +148,12 @@ def font_contract() -> None:
 
 def source_agnostic_contract() -> None:
     files = sorted(PS4.glob("*.cpp")) + sorted(PS4.glob("*.h")) + FONT_FILES
-    for path in files:
+    if OVERLAY_PS4.is_dir():
+        files += sorted(OVERLAY_PS4.glob("*.cpp")) + sorted(OVERLAY_PS4.glob("*.h"))
+    for extra in (PERIPHERAL_BUS, OVERLAY_VIDEO_TRACE):
+        if extra.is_file():
+            files.append(extra)
+    for path in sorted(set(files)):
         if not path.is_file():
             continue
         data = text(path)

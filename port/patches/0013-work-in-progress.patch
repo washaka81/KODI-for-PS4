@@ -3051,6 +3051,23 @@ index 08eef20917..d284e0b2d9 100644
 +  }
    return m_soHandle != nullptr;
  }
+diff --git a/xbmc/cores/RetroPlayer/buffers/RenderBufferOpenGLES.cpp b/xbmc/cores/RetroPlayer/buffers/RenderBufferOpenGLES.cpp
+index b7063069c6..50ea3d941e 100644
+--- a/xbmc/cores/RetroPlayer/buffers/RenderBufferOpenGLES.cpp
++++ b/xbmc/cores/RetroPlayer/buffers/RenderBufferOpenGLES.cpp
+@@ -10,6 +10,12 @@
+ 
+ #include "rendering/GLExtensions.h"
+ 
++/* GLES2 headers don't declare the EXT_unpack_subimage tokens; the code
++ * below already guards on the extension being advertised at runtime. */
++#ifndef GL_UNPACK_ROW_LENGTH_EXT
++#define GL_UNPACK_ROW_LENGTH_EXT 0x0CF2
++#endif
++
+ using namespace KODI;
+ using namespace RETRO;
+ 
 diff --git a/xbmc/cores/RetroPlayer/playback/GameLoop.cpp b/xbmc/cores/RetroPlayer/playback/GameLoop.cpp
 index ef4122a91a..cef945f271 100644
 --- a/xbmc/cores/RetroPlayer/playback/GameLoop.cpp
@@ -3086,6 +3103,69 @@ index 27c294e86e..a3d7558b9d 100644
    return true;
  }
  
+diff --git a/xbmc/cores/RetroPlayer/shaders/gles/ShaderGLES.cpp b/xbmc/cores/RetroPlayer/shaders/gles/ShaderGLES.cpp
+index e1ea3a8dd5..6cb0cfbcb5 100644
+--- a/xbmc/cores/RetroPlayer/shaders/gles/ShaderGLES.cpp
++++ b/xbmc/cores/RetroPlayer/shaders/gles/ShaderGLES.cpp
+@@ -19,6 +19,10 @@
+ #include "utils/URIUtils.h"
+ #include "utils/log.h"
+ 
++#if defined(__ORBIS__)
++#include "platform/ps4/PS4ShaderBin.h"
++#endif
++
+ using namespace KODI::SHADER;
+ 
+ namespace
+@@ -72,8 +76,23 @@ bool CShaderGLES::Create(unsigned int passIdx,
+   GLuint fShader;
+ 
+   vShader = glCreateShader(GL_VERTEX_SHADER);
++#if defined(__ORBIS__)
++  unsigned int vertexHash = 0;
++  if (!PS4_LoadShaderBinary(vShader, vertexShaderSource,
++                            static_cast<unsigned int>(vertexShaderSourceStr.size()),
++                            GL_VERTEX_SHADER, &vertexHash))
++  {
++    CLog::Log(LOGERROR,
++              "CShaderGLES::Create: no PS4 shader binary for vertex shader hash {:08x} "
++              "(pass={}, shader={})",
++              vertexHash, m_passIdx, m_shaderPath);
++    glShaderSource(vShader, 1, &vertexShaderSource, nullptr);
++    glCompileShader(vShader);
++  }
++#else
+   glShaderSource(vShader, 1, &vertexShaderSource, nullptr);
+   glCompileShader(vShader);
++#endif
+   glGetShaderiv(vShader, GL_COMPILE_STATUS, &status);
+ 
+   if (status == GL_FALSE)
+@@ -92,8 +111,23 @@ bool CShaderGLES::Create(unsigned int passIdx,
+   }
+ 
+   fShader = glCreateShader(GL_FRAGMENT_SHADER);
++#if defined(__ORBIS__)
++  unsigned int fragmentHash = 0;
++  if (!PS4_LoadShaderBinary(fShader, fragmentShaderSource,
++                            static_cast<unsigned int>(fragmentShaderSourceStr.size()),
++                            GL_FRAGMENT_SHADER, &fragmentHash))
++  {
++    CLog::Log(LOGERROR,
++              "CShaderGLES::Create: no PS4 shader binary for fragment shader hash {:08x} "
++              "(pass={}, shader={})",
++              fragmentHash, m_passIdx, m_shaderPath);
++    glShaderSource(fShader, 1, &fragmentShaderSource, nullptr);
++    glCompileShader(fShader);
++  }
++#else
+   glShaderSource(fShader, 1, &fragmentShaderSource, nullptr);
+   glCompileShader(fShader);
++#endif
+   glGetShaderiv(fShader, GL_COMPILE_STATUS, &status);
+ 
+   if (status == GL_FALSE)
 diff --git a/xbmc/cores/RetroPlayer/streams/RetroPlayerAudio.cpp b/xbmc/cores/RetroPlayer/streams/RetroPlayerAudio.cpp
 index db53f6e51f..bd5da04312 100644
 --- a/xbmc/cores/RetroPlayer/streams/RetroPlayerAudio.cpp
@@ -9185,6 +9265,139 @@ index 1beb776e65..a02939cbe7 100644
  
    m_MediaController = new CMediaController(m_CtrlPointHolder->m_CtrlPoint);
  }
+diff --git a/xbmc/peripherals/bus/virtual/PeripheralBusApplication.cpp b/xbmc/peripherals/bus/virtual/PeripheralBusApplication.cpp
+index 1efc81f430..23692b6af8 100644
+--- a/xbmc/peripherals/bus/virtual/PeripheralBusApplication.cpp
++++ b/xbmc/peripherals/bus/virtual/PeripheralBusApplication.cpp
+@@ -17,6 +17,7 @@
+ #include "games/controllers/ControllerLayout.h"
+ #include "games/controllers/ControllerManager.h"
+ #include "peripherals/Peripherals.h"
++#include "peripherals/devices/PeripheralJoystick.h"
+ #include "resources/LocalizeStrings.h"
+ #include "resources/ResourcesComponent.h"
+ #include "settings/Settings.h"
+@@ -82,9 +83,75 @@ bool CPeripheralBusApplication::PerformDeviceScan(PeripheralScanResults& results
+       results.m_results.push_back(result);
+   }
+ 
++#if defined(__ORBIS__)
++  {
++    // The Orbis pad is driven by the platform input (scePad), not by a USB
++    // bus, so publish it here as a joystick: RetroPlayer only consumes
++    // joystick peripherals.  The DualShock4 ids let the controller dialog
++    // offer the matching profile; the platform code feeds the events.
++    PeripheralScanResult result(Type());
++    result.m_type = PERIPHERAL_JOYSTICK;
++    result.m_strDeviceName = "PS4 Controller";
++    result.m_strLocation = "orbis:pad0";
++    result.m_iVendorId = 0x054C;
++    result.m_iProductId = 0x05C4;
++    result.m_mappedType = PERIPHERAL_JOYSTICK;
++    result.m_mappedBusType = Type();
++    result.m_iSequence = 0;
++    if (!results.ContainsResult(result))
++      results.m_results.push_back(result);
++  }
++#endif
++
+   return true;
+ }
+ 
++bool CPeripheralBusApplication::SupportsFeature(PeripheralFeature feature) const
++{
++#if defined(__ORBIS__)
++  // The pad joystick published by this bus is a real joystick feature; the
++  // base class answers false for every feature.
++  if (feature == FEATURE_JOYSTICK)
++    return true;
++#endif
++  return CPeripheralBus::SupportsFeature(feature);
++}
++
++void CPeripheralBusApplication::ProcessEvents(void)
++{
++  /* Application-bus joysticks are fed directly by platform code, not by a
++   * peripheral add-on.  The addon bus calls OnInputFrame() on each of its
++   * joysticks after delivering the frame's events; without that call analog
++   * sticks and analog triggers stay queued in CInputHandling::ProcessMotions
++   * and never reach game input handlers. */
++  PeripheralVector joysticks;
++  m_manager.GetPeripheralsWithFeature(joysticks, FEATURE_JOYSTICK);
++  for (const PeripheralPtr& peripheral : joysticks)
++  {
++    if (peripheral && peripheral->GetBusType() == m_type)
++      std::static_pointer_cast<CPeripheralJoystick>(peripheral)->OnInputFrame();
++  }
++}
++
++bool CPeripheralBusApplication::InitializeProperties(CPeripheral& peripheral)
++{
++#if defined(__ORBIS__)
++  if (peripheral.Type() == PERIPHERAL_JOYSTICK)
++  {
++    auto& joystick = static_cast<CPeripheralJoystick&>(peripheral);
++    // Counts follow the standard DualShock4 layout order:
++    // 18 buttons (face, dpad, thumb clicks, shoulders, analog triggers,
++    // touchpad) and four stick axes.  No hats, no rumble motors.
++    joystick.SetButtonCount(18);
++    joystick.SetHatCount(0);
++    joystick.SetAxisCount(4);
++    joystick.SetMotorCount(0);
++    joystick.SetProvider("Orbis");
++  }
++#endif
++  return CPeripheralBus::InitializeProperties(peripheral);
++}
++
+ void CPeripheralBusApplication::GetDirectory(const std::string& strPath, CFileItemList& items) const
+ {
+   {
+@@ -125,6 +192,30 @@ void CPeripheralBusApplication::GetDirectory(const std::string& strPath, CFileIt
+       items.Add(item);
+     }
+   }
++
++  {
++    /* Joysticks have a device-specific location (orbis:pad0), so they can't
++     * be looked up by a fixed path like the keyboard and mouse. */
++    PeripheralVector joysticks;
++    m_manager.GetPeripheralsWithFeature(joysticks, FEATURE_JOYSTICK);
++    for (const PeripheralPtr& peripheral : joysticks)
++    {
++      if (!peripheral || peripheral->GetBusType() != m_type ||
++          !peripheral->LastActive().IsValid())
++        continue;
++
++      GAME::ControllerPtr controller = peripheral->ControllerProfile();
++
++      std::shared_ptr<CFileItem> item = std::make_shared<CFileItem>(peripheral->DeviceName());
++      item->SetPath(peripheral->FileLocation());
++      item->SetProperty("bus", PeripheralTypeTranslator::BusTypeToString(m_type));
++      item->SetProperty("location", peripheral->Location());
++      item->SetProperty("class", PeripheralTypeTranslator::TypeToString(peripheral->Type()));
++      if (controller)
++        item->SetArt("icon", controller->Layout().ImagePath());
++      items.Add(item);
++    }
++  }
+ }
+ 
+ std::string CPeripheralBusApplication::MakeLocation(PeripheralType peripheralType)
+diff --git a/xbmc/peripherals/bus/virtual/PeripheralBusApplication.h b/xbmc/peripherals/bus/virtual/PeripheralBusApplication.h
+index 76ce84e8d4..c5c917435f 100644
+--- a/xbmc/peripherals/bus/virtual/PeripheralBusApplication.h
++++ b/xbmc/peripherals/bus/virtual/PeripheralBusApplication.h
+@@ -29,6 +29,9 @@ public:
+   // implementation of CPeripheralBus
+   void Initialise(void) override;
+   void GetDirectory(const std::string& strPath, CFileItemList& items) const override;
++  void ProcessEvents(void) override;
++  bool InitializeProperties(CPeripheral& peripheral) override;
++  bool SupportsFeature(PeripheralFeature feature) const override;
+ 
+ protected:
+   // implementation of CPeripheralBus
 diff --git a/xbmc/platform/posix/filesystem/PosixDirectory.cpp b/xbmc/platform/posix/filesystem/PosixDirectory.cpp
 index b8a74cc167..e5e2a3d20f 100644
 --- a/xbmc/platform/posix/filesystem/PosixDirectory.cpp
@@ -9577,37 +9790,369 @@ index 9f40c0bcdd..6bba5254fb 100644
    int count = 0;
    size_t countLength = sizeof(count);
 diff --git a/xbmc/platform/ps4/CPadPS4.cpp b/xbmc/platform/ps4/CPadPS4.cpp
-index 8b5a30637d..be1ab99f40 100644
+index 8b5a30637d..c36ec00161 100644
 --- a/xbmc/platform/ps4/CPadPS4.cpp
 +++ b/xbmc/platform/ps4/CPadPS4.cpp
-@@ -1,5 +1,7 @@
+@@ -1,32 +1,347 @@
  #include "CPadPS4.h"
  
 +#include "PS4Time.h"
 +
++#include "FileItem.h"
  #include "ServiceBroker.h"
++#include "application/Application.h"
++#include "application/ApplicationPlayer.h"
++#include "guilib/GUIComponent.h"
++#include "guilib/GUIWindowManager.h"
++#include "guilib/WindowIDs.h"
  #include "input/InputManager.h"
  #include "input/keyboard/Key.h"
-@@ -16,12 +18,6 @@ constexpr uint64_t INITIAL_REPEAT_MS = 400;
+ #include "input/keymaps/keyboard/KeyIDs.h"
++#include "peripherals/PeripheralTypes.h"
++#include "peripherals/Peripherals.h"
++#include "peripherals/devices/PeripheralJoystick.h"
+ #include "utils/TimeUtils.h"
+ #include "utils/log.h"
+ 
++#include <algorithm>
++#include <array>
++#include <cctype>
+ #include <cmath>
++#include <cstdio>
++#include <cstring>
++#include <memory>
++#include <string>
++
++#include <dirent.h>
+ 
+ namespace kodi::ps4 {
+ namespace {
+ 
++using PERIPHERALS::CPeripheralJoystick;
++using PERIPHERALS::PERIPHERAL_BUS_APPLICATION;
++
+ constexpr uint64_t INITIAL_REPEAT_MS = 400;
  constexpr uint64_t REPEAT_MS = 120;
  constexpr float STICK_DEADZONE = 0.6f;
++/* Right thumb gestures: hold past LONG opens the menu, a second press
++ * within DOUBLE turns the pending single press into Back. */
++constexpr uint64_t THUMB_LONG_MS = 500;
++constexpr uint64_t THUMB_DOUBLE_MS = 280;
  
 -// steady_clock tracks CPU time on Orbis, not wall time; use the same
 -// CLOCK_MONOTONIC_RAW source as the rest of the port.
 -uint64_t NowMs() {
 -  return static_cast<uint64_t>(CurrentHostCounter() / 1000000);
 -}
--
++/* Location of the joystick CPeripheralBusApplication publishes for this pad
++ * (see its PerformDeviceScan).  RetroPlayer reads game input from that
++ * joystick peripheral, not from the injected actions below. */
++constexpr const char* PAD_JOYSTICK_LOCATION = "orbis:pad0";
+ 
  void InjectKey(uint32_t button, bool pressed) {
    const CKey key(button);
    CServiceBroker::GetInputManager().QueueKey(key, pressed);
-@@ -73,6 +69,17 @@ void CPadPS4::ReleaseAll(uint64_t now) {
+ }
+ 
++CPeripheralJoystick* PadJoystick() {
++  static std::weak_ptr<CPeripheralJoystick> cached;
++  std::shared_ptr<CPeripheralJoystick> joystick = cached.lock();
++  if (!joystick) {
++    const auto peripheral = CServiceBroker::GetPeripherals().GetPeripheralAtLocation(
++        PAD_JOYSTICK_LOCATION, PERIPHERAL_BUS_APPLICATION);
++    joystick = std::static_pointer_cast<CPeripheralJoystick>(peripheral);
++    cached = joystick;
++  }
++  return joystick.get();
++}
++
++/* Per-game button remap: pad-remap-<token>.conf files hold "from=to" lines
++ * over the DualShock4 layout indices, matched against the path being played
++ * (the token is user data; the runtime knows no game names); pad-remap.conf
++ * is the fallback.  It exists because the button-map dialog needs the
++ * joystick input-mapping add-on, which has no Orbis build yet. */
++constexpr int kPadButtons = 18;
++
++void ParseRemapFile(const std::string& path, std::array<int, kPadButtons>& table)
++{
++  FILE* file = fopen(path.c_str(), "r");
++  if (file == nullptr)
++    return;
++  int from = 0;
++  int to = 0;
++  while (fscanf(file, " %d = %d", &from, &to) == 2)
++  {
++    if (from >= 0 && from < kPadButtons && to >= 0 && to < kPadButtons)
++      table[from] = to;
++  }
++  fclose(file);
++}
++
++std::string Lower(std::string value)
++{
++  std::transform(value.begin(), value.end(), value.begin(),
++                 [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
++  return value;
++}
++
++const std::array<int, kPadButtons>& LoadRemap(const std::string& playingPath)
++{
++  static std::string cachedPath;
++  static std::array<int, kPadButtons> cached = [] {
++    std::array<int, kPadButtons> table{};
++    for (int i = 0; i < kPadButtons; ++i)
++      table[i] = i;
++    return table;
++  }();
++  if (playingPath == cachedPath)
++    return cached;
++  cachedPath = playingPath;
++
++  std::array<int, kPadButtons> table{};
++  for (int i = 0; i < kPadButtons; ++i)
++    table[i] = i;
++
++  const std::string lower = Lower(playingPath);
++  bool matched = false;
++  if (DIR* dir = opendir("/data/kodi-ps4"))
++  {
++    while (const dirent* entry = readdir(dir))
++    {
++      const std::string name = entry->d_name;
++      constexpr const char* prefix = "pad-remap-";
++      constexpr size_t prefixLen = 10;
++      if (name.rfind(prefix, 0) != 0 || name.size() <= prefixLen + 5 ||
++          name.compare(name.size() - 5, 5, ".conf") != 0)
++        continue;
++      const std::string token =
++          Lower(name.substr(prefixLen, name.size() - prefixLen - 5));
++      if (token.empty() || lower.find(token) == std::string::npos)
++        continue;
++      ParseRemapFile("/data/kodi-ps4/" + name, table);
++      matched = true;
++      break;
++    }
++    closedir(dir);
++  }
++  if (!matched)
++    ParseRemapFile("/data/kodi-ps4/pad-remap.conf", table);
++  cached = table;
++  return cached;
++}
++
++
++/* Live stick calibration: /data/kodi-ps4/stick-tuning.conf is reread every
++ * second, so deadzone, sensitivity, response curve, Y inversion and center
++ * offsets can be tuned on the console without rebuilding.  Values are
++ * normalized to [-1, 1]; the Kodi deadzone setting is expected to be 0 so
++ * this layer owns the whole curve. */
++struct StickTuning
++{
++  float deadzone = 0.0f;
++  float sensitivity = 1.0f;
++  float curve = 1.0f;
++  bool invertY = false;
++  float leftCenterX = 0.0f;
++  float leftCenterY = 0.0f;
++  float rightCenterX = 0.0f;
++  float rightCenterY = 0.0f;
++};
++
++bool SameTuning(const StickTuning& lhs, const StickTuning& rhs)
++{
++  return lhs.deadzone == rhs.deadzone && lhs.sensitivity == rhs.sensitivity &&
++         lhs.curve == rhs.curve && lhs.invertY == rhs.invertY &&
++         lhs.leftCenterX == rhs.leftCenterX && lhs.leftCenterY == rhs.leftCenterY &&
++         lhs.rightCenterX == rhs.rightCenterX && lhs.rightCenterY == rhs.rightCenterY;
++}
++
++const StickTuning& LoadStickTuning()
++{
++  static StickTuning tuning;
++  static uint64_t nextReadMs = 0;
++  const uint64_t now = NowMs();
++  if (now < nextReadMs)
++    return tuning;
++  nextReadMs = now + 1000;
++
++  StickTuning next;
++  FILE* file = fopen("/data/kodi-ps4/stick-tuning.conf", "r");
++  if (file != nullptr)
++  {
++    char line[128];
++    while (fgets(line, sizeof(line), file) != nullptr)
++    {
++      char key[32] = {};
++      float value = 0.0f;
++      if (std::sscanf(line, " %31[a-z_] = %f", key, &value) != 2)
++        continue;
++      if (std::strcmp(key, "deadzone") == 0)
++        next.deadzone = value;
++      else if (std::strcmp(key, "sensitivity") == 0)
++        next.sensitivity = value;
++      else if (std::strcmp(key, "curve") == 0)
++        next.curve = value;
++      else if (std::strcmp(key, "invert_y") == 0)
++        next.invertY = value != 0.0f;
++      else if (std::strcmp(key, "left_center_x") == 0)
++        next.leftCenterX = value;
++      else if (std::strcmp(key, "left_center_y") == 0)
++        next.leftCenterY = value;
++      else if (std::strcmp(key, "right_center_x") == 0)
++        next.rightCenterX = value;
++      else if (std::strcmp(key, "right_center_y") == 0)
++        next.rightCenterY = value;
++    }
++    fclose(file);
++  }
++
++  next.deadzone = std::clamp(next.deadzone, 0.0f, 0.9f);
++  next.sensitivity = std::clamp(next.sensitivity, 0.1f, 3.0f);
++  next.curve = std::clamp(next.curve, 0.25f, 4.0f);
++  next.leftCenterX = std::clamp(next.leftCenterX, -1.0f, 1.0f);
++  next.leftCenterY = std::clamp(next.leftCenterY, -1.0f, 1.0f);
++  next.rightCenterX = std::clamp(next.rightCenterX, -1.0f, 1.0f);
++  next.rightCenterY = std::clamp(next.rightCenterY, -1.0f, 1.0f);
++
++  if (!SameTuning(tuning, next))
++  {
++    tuning = next;
++    CLog::Log(LOGINFO,
++              "PS4 pad: stick tuning deadzone={:.2f} sensitivity={:.2f} curve={:.2f} "
++              "invert_y={} centers=({:.3f},{:.3f})/({:.3f},{:.3f})",
++              tuning.deadzone, tuning.sensitivity, tuning.curve, tuning.invertY ? 1 : 0,
++              tuning.leftCenterX, tuning.leftCenterY, tuning.rightCenterX, tuning.rightCenterY);
++  }
++
++  return tuning;
++}
++
++void CalibrateStick(float x,
++                    float y,
++                    float centerX,
++                    float centerY,
++                    bool invertY,
++                    const StickTuning& tuning,
++                    float& outX,
++                    float& outY)
++{
++  x -= centerX;
++  y -= centerY;
++
++  const float magnitude = std::sqrt(x * x + y * y);
++  if (magnitude <= tuning.deadzone)
++  {
++    outX = 0.0f;
++    outY = 0.0f;
++    return;
++  }
++
++  /* Rescale so the deadzone edge is 0 and full deflection is 1. */
++  const float normalized =
++      std::min(1.0f, (magnitude - tuning.deadzone) / (1.0f - tuning.deadzone));
++  float scale = normalized / magnitude;
++  if (tuning.curve != 1.0f)
++    scale *= std::pow(normalized, tuning.curve) / normalized;
++
++  x *= scale;
++  y *= scale;
++  if (invertY)
++    y = -y;
++
++  outX = std::clamp(x * tuning.sensitivity, -1.0f, 1.0f);
++  outY = std::clamp(y * tuning.sensitivity, -1.0f, 1.0f);
++}
++
++/* Feed the joystick peripheral so games see the pad.  Button indices follow
++ * the standard DualShock4 layout order.
++ * state == nullptr means the feed is off: send a truly neutral state.  Do not
++ * pass a zeroed PS4InputState through calibration, because subtracting the
++ * stick center would turn that synthetic zero into a permanent deflection
++ * (which joystick.xml maps to VolumeDown/VolumeUp in Kodi). */
++void FeedJoystick(const PS4InputState* state) {
++  CPeripheralJoystick* joystick = PadJoystick();
++  if (joystick == nullptr)
++    return;
++
++  bool buttons[kPadButtons] = {};
++  float axes[4] = {};
++  if (state != nullptr && state->connected)
++  {
++    buttons[0] = state->back;                           // circle
++    buttons[1] = state->confirm;                        // cross
++    buttons[2] = state->triangle;                       // triangle
++    buttons[3] = state->context_menu && !state->touchpad; // square
++    buttons[4] = state->play_pause;                     // options
++    buttons[7] = state->up;
++    buttons[8] = state->right;
++    buttons[9] = state->down;
++    buttons[10] = state->left;
++    buttons[11] = state->left_thumb;                    // l3
++    buttons[12] = state->right_thumb;                   // r3
++    buttons[13] = state->page_up;                       // l1 / l2
++    buttons[14] = state->page_down;                     // r1 / r2
++    buttons[17] = state->touchpad;
++
++    const StickTuning& tuning = LoadStickTuning();
++    CalibrateStick(state->stick_x, state->stick_y, tuning.leftCenterX, tuning.leftCenterY, false,
++                   tuning, axes[0], axes[1]);
++    CalibrateStick(state->right_stick_x, state->right_stick_y, tuning.rightCenterX,
++                   tuning.rightCenterY, tuning.invertY, tuning, axes[2], axes[3]);
++  }
++
++  bool mapped[kPadButtons] = {};
++  const auto& remap = LoadRemap(g_application.CurrentFileItem().GetPath());
++  for (int i = 0; i < kPadButtons; ++i)
++  {
++    if (buttons[i])
++      mapped[remap[i]] = true;
++  }
++
++  /* Poll runs every frame; joystick handlers (and their debug logs) should
++   * only see state changes.  Reset the shadow state when the peripheral is
++   * recreated so a fresh joystick receives the current state. */
++  static CPeripheralJoystick* lastJoystick = nullptr;
++  static bool lastButtons[kPadButtons] = {};
++  static float lastAxes[4] = {};
++
++  if (joystick != lastJoystick)
++  {
++    lastJoystick = joystick;
++    for (bool& pressed : lastButtons)
++      pressed = false;
++    for (float& axis : lastAxes)
++      axis = 0.0f;
++  }
++
++  for (int i = 0; i < kPadButtons; ++i)
++  {
++    if (mapped[i] != lastButtons[i])
++    {
++      joystick->OnButtonMotion(i, mapped[i]);
++      lastButtons[i] = mapped[i];
++    }
++  }
++
++  for (int i = 0; i < 4; ++i)
++  {
++    if (axes[i] != lastAxes[i])
++    {
++      joystick->OnAxisMotion(i, axes[i]);
++      lastAxes[i] = axes[i];
++    }
++  }
++}
++
+ }  // namespace
+ 
+ bool CPadPS4::Initialize() {
+@@ -71,8 +386,15 @@ void CPadPS4::ReleaseAll(uint64_t now) {
+   Emit(KEY_BUTTON_B, false, back_);
+   Emit(KEY_BUTTON_START, false, play_pause_);
    Emit(KEY_BUTTON_WHITE, false, context_menu_);
-   Emit(KEY_BUTTON_LEFT_ANALOG_TRIGGER, false, page_up_);
-   Emit(KEY_BUTTON_RIGHT_ANALOG_TRIGGER, false, page_down_);
+-  Emit(KEY_BUTTON_LEFT_ANALOG_TRIGGER, false, page_up_);
+-  Emit(KEY_BUTTON_RIGHT_ANALOG_TRIGGER, false, page_down_);
 +  Emit(KEY_BUTTON_Y, false, triangle_);
-+  Emit(KEY_BUTTON_LEFT_THUMB_BUTTON, false, left_thumb_);
-+  Emit(KEY_BUTTON_RIGHT_THUMB_BUTTON, false, right_thumb_);
 +  EmitDirection(false, right_stick_up_, next_right_stick_up_,
 +                KEY_BUTTON_RIGHT_THUMB_STICK_UP, now);
 +  EmitDirection(false, right_stick_down_, next_right_stick_down_,
@@ -9619,10 +10164,56 @@ index 8b5a30637d..be1ab99f40 100644
  }
  
  void CPadPS4::Poll() {
-@@ -101,12 +108,32 @@ void CPadPS4::Poll() {
-   EmitDirection(state.left || stick_left, left_, next_left_, KEY_BUTTON_DPAD_LEFT, now);
-   EmitDirection(state.right || stick_right, right_, next_right_, KEY_BUTTON_DPAD_RIGHT, now);
+@@ -80,8 +402,24 @@ void CPadPS4::Poll() {
+   const PS4InputState state = input_.State();
+   const uint64_t now = NowMs();
  
++  /* A running game gets the pad through the joystick feed; the injected
++   * navigation keys would duplicate every press.  Outside a game the feed
++   * would duplicate the injected keys, so it only runs for a game or while
++   * the controller configuration dialog is open. */
++  const auto appPlayer = g_application.GetComponent<CApplicationPlayer>();
++  const bool playingGame = appPlayer && appPlayer->IsPlayingGame();
++  const bool configuring = CServiceBroker::GetGUI()->GetWindowManager().IsWindowActive(
++      WINDOW_DIALOG_GAME_CONTROLLERS, false);
++
++  /* Neutral state when the feed is off or the pad is disconnected releases
++   * the game buttons too. */
++  FeedJoystick(((playingGame || configuring) && state.connected) ? &state : nullptr);
++
+   if (!state.connected) {
+     ReleaseAll(now);
++    gesture_ = CPadPS4::ThumbGesture{};
++    enter_pulse_ = false;
++    back_pulse_ = false;
+     return;
+   }
+ 
+@@ -96,17 +434,74 @@ void CPadPS4::Poll() {
+   const bool stick_left = !dpad && ax > STICK_DEADZONE && ax > ay && state.stick_x < 0.0f;
+   const bool stick_right = !dpad && ax > STICK_DEADZONE && ax > ay && state.stick_x > 0.0f;
+ 
+-  EmitDirection(state.up || stick_up, up_, next_up_, KEY_BUTTON_DPAD_UP, now);
+-  EmitDirection(state.down || stick_down, down_, next_down_, KEY_BUTTON_DPAD_DOWN, now);
+-  EmitDirection(state.left || stick_left, left_, next_left_, KEY_BUTTON_DPAD_LEFT, now);
+-  EmitDirection(state.right || stick_right, right_, next_right_, KEY_BUTTON_DPAD_RIGHT, now);
+-
+-  Emit(KEY_BUTTON_A, state.confirm, confirm_);
+-  Emit(KEY_BUTTON_B, state.back, back_);
+-  Emit(KEY_BUTTON_START, state.play_pause, play_pause_);
+-  Emit(KEY_BUTTON_WHITE, state.context_menu, context_menu_);
+-  Emit(KEY_BUTTON_LEFT_ANALOG_TRIGGER, state.page_up, page_up_);
+-  Emit(KEY_BUTTON_RIGHT_ANALOG_TRIGGER, state.page_down, page_down_);
++  const bool injectKeys = !playingGame && !configuring;
++
++  EmitDirection(injectKeys && (state.up || stick_up), up_, next_up_, KEY_BUTTON_DPAD_UP, now);
++  EmitDirection(injectKeys && (state.down || stick_down), down_, next_down_, KEY_BUTTON_DPAD_DOWN,
++                now);
++  EmitDirection(injectKeys && (state.left || stick_left), left_, next_left_, KEY_BUTTON_DPAD_LEFT,
++                now);
++  EmitDirection(injectKeys && (state.right || stick_right), right_, next_right_,
++                KEY_BUTTON_DPAD_RIGHT, now);
++
 +  // Right stick: Kodi's gamepad keymap turns up/down into volume and
 +  // left/right into analog seek, so expose the four directions as keys.
 +  const float rx = std::fabs(state.right_stick_x);
@@ -9631,42 +10222,97 @@ index 8b5a30637d..be1ab99f40 100644
 +  const bool rs_down = ry > STICK_DEADZONE && ry >= rx && state.right_stick_y < 0.0f;
 +  const bool rs_left = rx > STICK_DEADZONE && rx > ry && state.right_stick_x < 0.0f;
 +  const bool rs_right = rx > STICK_DEADZONE && rx > ry && state.right_stick_x > 0.0f;
-+  EmitDirection(rs_up, right_stick_up_, next_right_stick_up_,
++  EmitDirection(injectKeys && rs_up, right_stick_up_, next_right_stick_up_,
 +                KEY_BUTTON_RIGHT_THUMB_STICK_UP, now);
-+  EmitDirection(rs_down, right_stick_down_, next_right_stick_down_,
++  EmitDirection(injectKeys && rs_down, right_stick_down_, next_right_stick_down_,
 +                KEY_BUTTON_RIGHT_THUMB_STICK_DOWN, now);
-+  EmitDirection(rs_left, right_stick_left_, next_right_stick_left_,
++  EmitDirection(injectKeys && rs_left, right_stick_left_, next_right_stick_left_,
 +                KEY_BUTTON_RIGHT_THUMB_STICK_LEFT, now);
-+  EmitDirection(rs_right, right_stick_right_, next_right_stick_right_,
++  EmitDirection(injectKeys && rs_right, right_stick_right_, next_right_stick_right_,
 +                KEY_BUTTON_RIGHT_THUMB_STICK_RIGHT, now);
 +
-   Emit(KEY_BUTTON_A, state.confirm, confirm_);
-   Emit(KEY_BUTTON_B, state.back, back_);
-   Emit(KEY_BUTTON_START, state.play_pause, play_pause_);
-   Emit(KEY_BUTTON_WHITE, state.context_menu, context_menu_);
-   Emit(KEY_BUTTON_LEFT_ANALOG_TRIGGER, state.page_up, page_up_);
-   Emit(KEY_BUTTON_RIGHT_ANALOG_TRIGGER, state.page_down, page_down_);
-+  Emit(KEY_BUTTON_Y, state.triangle, triangle_);
-+  Emit(KEY_BUTTON_LEFT_THUMB_BUTTON, state.left_thumb, left_thumb_);
-+  Emit(KEY_BUTTON_RIGHT_THUMB_BUTTON, state.right_thumb, right_thumb_);
++  // Touchpad gestures are the only Kodi interaction: one press = Enter,
++  // two = Back, hold = Menu.  A pending single press waits THUMB_DOUBLE_MS.
++  if (gesture_.pending_single && now >= gesture_.single_deadline) {
++    gesture_.pending_single = false;
++    enter_pulse_ = true;
++  }
++  if (state.touchpad && !gesture_.pressed) {
++    gesture_.pressed = true;
++    gesture_.press_ms = now;
++    gesture_.long_fired = false;
++    gesture_.second = gesture_.pending_single;
++    gesture_.pending_single = false;
++  } else if (!state.touchpad && gesture_.pressed) {
++    gesture_.pressed = false;
++    if (gesture_.long_fired) {
++      gesture_.long_held = false;
++    } else if (gesture_.second) {
++      back_pulse_ = true;
++    } else {
++      gesture_.pending_single = true;
++      gesture_.single_deadline = now + THUMB_DOUBLE_MS;
++    }
++  } else if (state.touchpad && gesture_.pressed && !gesture_.long_fired &&
++             now - gesture_.press_ms >= THUMB_LONG_MS) {
++    gesture_.long_fired = true;
++    gesture_.long_held = true;
++    gesture_.pending_single = false;
++  }
++
++  // Shoulder/trigger buttons are not injected: gamepad.xml maps the analog
++  // triggers to ScrollUp/ScrollDown, so a light trigger touch paged through
++  // lists.  They stay free for the game.
++  Emit(KEY_BUTTON_WHITE, gesture_.long_held, context_menu_);
++  Emit(KEY_BUTTON_A, enter_pulse_, confirm_);
++  // Circle is game-only: it reaches the joystick feed above but no longer
++  // triggers Kodi's Back action.  Back lives on the double thumb press.
++  Emit(KEY_BUTTON_B, back_pulse_, back_);
++  Emit(KEY_BUTTON_START, injectKeys && state.play_pause, play_pause_);
++  Emit(KEY_BUTTON_Y, injectKeys && state.triangle, triangle_);
++  enter_pulse_ = false;
++  back_pulse_ = false;
  }
  
  void CPadPS4::Shutdown() {
 diff --git a/xbmc/platform/ps4/CPadPS4.h b/xbmc/platform/ps4/CPadPS4.h
-index be332ee13b..61c6552bba 100644
+index be332ee13b..72351df4b1 100644
 --- a/xbmc/platform/ps4/CPadPS4.h
 +++ b/xbmc/platform/ps4/CPadPS4.h
-@@ -33,11 +33,22 @@ class CPadPS4 {
+@@ -13,6 +13,18 @@ class CPadPS4 {
+   void Shutdown();
+ 
+  private:
++  /* Right-thumb gestures: one press = Enter, two = Back, hold = Menu. */
++  struct ThumbGesture
++  {
++    bool pressed{false};
++    bool long_fired{false};
++    bool long_held{false};
++    bool pending_single{false};
++    bool second{false};
++    uint64_t press_ms{0};
++    uint64_t single_deadline{0};
++  };
++
+   void Emit(uint32_t button, bool pressed, bool& previous);
+   void EmitDirection(bool pressed,
+                      bool& previous,
+@@ -31,13 +43,24 @@ class CPadPS4 {
+   bool back_{false};
+   bool play_pause_{false};
    bool context_menu_{false};
-   bool page_up_{false};
-   bool page_down_{false};
+-  bool page_up_{false};
+-  bool page_down_{false};
 +  bool triangle_{false};
-+  bool left_thumb_{false};
-+  bool right_thumb_{false};
 +  bool right_stick_up_{false};
 +  bool right_stick_down_{false};
 +  bool right_stick_left_{false};
 +  bool right_stick_right_{false};
++
++  ThumbGesture gesture_;
++  bool enter_pulse_{false};
++  bool back_pulse_{false};
  
    uint64_t next_up_{0};
    uint64_t next_down_{0};
@@ -10172,10 +10818,10 @@ index 9f6cbabacd..a8b158863a 100644
              "PS4 profile: net link={} wifi={} mtu={} (rc={}) rssi={}dBm/{}% ch={}",
              g_profile.netLink, g_profile.netWifi, g_profile.netMtu, g_profile.netMtuRc,
 diff --git a/xbmc/platform/ps4/PS4Input.cpp b/xbmc/platform/ps4/PS4Input.cpp
-index 7f7410bf3d..dbc088dcc7 100644
+index 7f7410bf3d..27c4a59ed3 100644
 --- a/xbmc/platform/ps4/PS4Input.cpp
 +++ b/xbmc/platform/ps4/PS4Input.cpp
-@@ -1,5 +1,7 @@
+@@ -1,8 +1,12 @@
  #include "PS4Input.h"
  
 +#include "PS4Time.h"
@@ -10183,7 +10829,12 @@ index 7f7410bf3d..dbc088dcc7 100644
  #include "utils/TimeUtils.h"
  #include "utils/log.h"
  
-@@ -21,15 +23,6 @@ extern "C" {
++#include <unistd.h>
++
+ #if defined(__ORBIS__) || defined(PS4)
+ extern "C" {
+ #include <orbis/Pad.h>
+@@ -21,15 +25,6 @@ extern "C" {
  #endif
  
  namespace kodi::ps4 {
@@ -10199,7 +10850,32 @@ index 7f7410bf3d..dbc088dcc7 100644
  
  bool PS4Input::Initialize() {
    if (initialized_)
-@@ -183,9 +176,15 @@ void PS4Input::Poll() {
+@@ -149,6 +144,24 @@ void PS4Input::Poll() {
+     }
+   }
+ 
++  /* Temporary stick diagnosis: with /data/kodi-ps4/stick-trace present,
++   * dump the raw pad fields at 4 Hz to see whether the kernel updates the
++   * analog sticks at all. */
++  {
++    static int traceEnabled = -1;
++    static uint64_t nextTraceMs = 0;
++    if (traceEnabled < 0)
++      traceEnabled = access("/data/kodi-ps4/stick-trace", F_OK) == 0 ? 1 : 0;
++    if (traceEnabled && havePad && NowMs() >= nextTraceMs)
++    {
++      CLog::Log(LOGINFO,
++                "PS4Input sticks L={},{} R={},{} analog={},{} buttons=0x{:08x} connected={}",
++                data.leftStick.x, data.leftStick.y, data.rightStick.x, data.rightStick.y,
++                data.analogButtons.l2, data.analogButtons.r2, data.buttons, data.connected);
++      nextTraceMs = NowMs() + 250;
++    }
++  }
++
+   OrbisPadData remote{};
+   bool haveRemote = false;
+   if (remote_handle_ >= 0)
+@@ -183,9 +196,17 @@ void PS4Input::Poll() {
    state.confirm = (buttons & ORBIS_PAD_BUTTON_CROSS) != 0;
    state.back = (buttons & ORBIS_PAD_BUTTON_CIRCLE) != 0;
    state.play_pause = (buttons & ORBIS_PAD_BUTTON_OPTIONS) != 0;
@@ -10208,6 +10884,8 @@ index 7f7410bf3d..dbc088dcc7 100644
 +  // exposed as context menu so the DS4 can be used without reaching for the
 +  // face buttons while typing.
 +  state.context_menu = (buttons & (ORBIS_PAD_BUTTON_SQUARE | ORBIS_PAD_BUTTON_TOUCH_PAD)) != 0;
++  // The touchpad click alone drives the Kodi gestures (enter/back/menu).
++  state.touchpad = (buttons & ORBIS_PAD_BUTTON_TOUCH_PAD) != 0;
    state.page_up = (buttons & (ORBIS_PAD_BUTTON_L1 | ORBIS_PAD_BUTTON_L2)) != 0;
    state.page_down = (buttons & (ORBIS_PAD_BUTTON_R1 | ORBIS_PAD_BUTTON_R2)) != 0;
 +  state.triangle = (buttons & ORBIS_PAD_BUTTON_TRIANGLE) != 0;
@@ -10216,7 +10894,7 @@ index 7f7410bf3d..dbc088dcc7 100644
  
    // Merge the media remote regardless of which device provided the primary
    // data (the remote may report the same navigation bits).
-@@ -200,12 +199,21 @@ void PS4Input::Poll() {
+@@ -200,12 +221,21 @@ void PS4Input::Poll() {
      state.confirm |= (remoteButtons & ORBIS_PAD_BUTTON_REMOTE_ENTER) != 0;
      state.back |= (remoteButtons & ORBIS_PAD_BUTTON_CIRCLE) != 0;
      state.play_pause |= (remoteButtons & ORBIS_PAD_BUTTON_OPTIONS) != 0;
@@ -10239,11 +10917,14 @@ index 7f7410bf3d..dbc088dcc7 100644
  #endif
  }
 diff --git a/xbmc/platform/ps4/PS4Input.h b/xbmc/platform/ps4/PS4Input.h
-index ed53afae17..fa08c03a16 100644
+index ed53afae17..0e59015af1 100644
 --- a/xbmc/platform/ps4/PS4Input.h
 +++ b/xbmc/platform/ps4/PS4Input.h
-@@ -16,8 +16,13 @@ struct PS4InputState {
+@@ -14,10 +14,16 @@ struct PS4InputState {
+   bool back = false;
+   bool play_pause = false;
    bool context_menu = false;
++  bool touchpad = false;
    bool page_up = false;
    bool page_down = false;
 +  bool triangle = false;
@@ -10344,7 +11025,7 @@ index 556e34adda..8e659fbf31 100644
    }
  
 diff --git a/xbmc/platform/ps4/PlatformFreebsd.cpp b/xbmc/platform/ps4/PlatformFreebsd.cpp
-index 333d41d393..b6d2f9fbbb 100644
+index 333d41d393..a4271d943e 100644
 --- a/xbmc/platform/ps4/PlatformFreebsd.cpp
 +++ b/xbmc/platform/ps4/PlatformFreebsd.cpp
 @@ -14,57 +14,267 @@
@@ -10438,7 +11119,7 @@ index 333d41d393..b6d2f9fbbb 100644
 +}
 +
 +constexpr const char* kNativeHttpUserAgent =
-+    "Mozilla/5.0 (PlayStation 4 12.00) AppleWebKit/605.1.15 (KHTML, like Gecko)";
++    "Mozilla/5.0 (PlayStation 4) AppleWebKit/605.1.15 (KHTML, like Gecko)";
 +
 +int NativeSslCallback(int libsslId,
 +                      unsigned int verifyErr,

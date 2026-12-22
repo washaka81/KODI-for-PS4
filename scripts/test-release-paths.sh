@@ -6,7 +6,7 @@ set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 CC="${CC:-gcc}"
-WORK="$(mktemp -d /tmp/opencode/release-paths.XXXXXX)"
+WORK="$(mktemp -d "${TMPDIR:-/tmp}/release-paths.XXXXXX")"
 trap 'rm -rf "$WORK"' EXIT
 
 cat >"$WORK/main.c" <<'C'

@@ -180,7 +180,7 @@ def translate_es100_to_es310(stage: str, source: bytes, attr_location=None, vary
 
     def take_block(m):
         decl = re.sub(r"^\s*uniform\s+", "", m.group(0).strip()).rstrip(";")
-        decl = re.sub(r"^(low|medi|high)p\s+", "", decl)
+        decl = re.sub(r"^(?:lowp|mediump|highp)\s+", "", decl)
         block_members.append((m.group(2), decl))
         return "/*%s removed*/" % m.group(2)
 
@@ -281,16 +281,16 @@ def es_uniforms(source: bytes):
     text = source.decode()
     samplers, uniforms, attrs, varyings = [], [], [], []
     for m in re.finditer(
-        r"^\s*uniform\s+(?:(?:low|medi|high)p\s+)?(\w+)\s+(\w+)\s*;\s*(?://.*)?$", text, re.M
+        r"^\s*uniform\s+(?:(?:lowp|mediump|highp)\s+)?(\w+)\s+(\w+)\s*;\s*(?://.*)?$", text, re.M
     ):
         ty, name = m.group(1), m.group(2)
         (samplers if ty.startswith("sampler") else uniforms).append((name, ty))
     for m in re.finditer(
-        r"^\s*attribute\s+(?:(?:low|medi|high)p\s+)?(\w+)\s+(\w+)\s*;\s*(?://.*)?$", text, re.M
+        r"^\s*attribute\s+(?:(?:lowp|mediump|highp)\s+)?(\w+)\s+(\w+)\s*;\s*(?://.*)?$", text, re.M
     ):
         attrs.append((m.group(2), m.group(1)))
     for m in re.finditer(
-        r"^\s*varying\s+(?:(?:low|medi|high)p\s+)?(\w+)\s+(\w+)\s*;\s*(?://.*)?$", text, re.M
+        r"^\s*varying\s+(?:(?:lowp|mediump|highp)\s+)?(\w+)\s+(\w+)\s*;\s*(?://.*)?$", text, re.M
     ):
         varyings.append((m.group(2), m.group(1)))
     return samplers, uniforms, attrs, varyings
@@ -372,7 +372,7 @@ def gnm_active_io(psb: bytes):
 def build_param_tables(source: bytes, stage: str, spv: bytes, psb: bytes,
                        include_attrs=True, include_uniforms=True,
                        include_samplers=True, varying_locations=None,
-                       legacy_attr_sem=False) -> bytes:
+                       attr_locations=None, legacy_attr_sem=False) -> bytes:
     """Replace psbc's zeroed PsslBinaryParamInfo with a real parameter table."""
     if struct.unpack_from("<I", psb, 0)[0] >= 0x10000000:
         raise RuntimeError("unexpected pssl header")
@@ -432,13 +432,14 @@ def build_param_tables(source: bytes, stage: str, spv: bytes, psb: bytes,
         attrs, varyings = [], []
     # inputs + outputs (Piglet links VS outputs with FS inputs by this table)
     vloc = varying_locations or {}
+    aloc = attr_locations or {n: i for i, (n, _t) in enumerate(attrs)}
     active = gnm_active_io(psb) if include_attrs else None
     active_attrs, active_outputs, active_inputs = active or (None, None, None)
     if stage == "vertex":
-        input_defs = [(n, t, i, "user") for i, (n, t) in enumerate(attrs)
-                      if active_attrs is None or i in active_attrs]
-        output_defs = [(n, t, i, "user") for i, (n, t) in enumerate(varyings)
-                       if active_outputs is None or i in active_outputs]
+        input_defs = [(n, t, aloc.get(n, i), "user") for i, (n, t) in enumerate(attrs)
+                      if active_attrs is None or aloc.get(n, i) in active_attrs]
+        output_defs = [(n, t, vloc.get(n, i), "user") for i, (n, t) in enumerate(varyings)
+                       if active_outputs is None or vloc.get(n, i) in active_outputs]
         output_defs.append(("gl_Position", "vec4", len(varyings) + 1, "builtin"))
     else:
         input_defs = [(n, t, vloc.get(n, i), "user")

@@ -8,7 +8,7 @@ set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 CXX="${CXX:-g++}"
 PLATFORM_DIR="$REPO_ROOT/src/kodi/xbmc/platform/ps4"
-BIN="$(mktemp /tmp/opencode/sendfile-hdtr.XXXXXX)"
+BIN="$(mktemp "${TMPDIR:-/tmp}/sendfile-hdtr.XXXXXX")"
 trap 'rm -f "$BIN"' EXIT
 
 if [[ ! -f "$PLATFORM_DIR/PS4SendfilePolicy.h" ]]; then

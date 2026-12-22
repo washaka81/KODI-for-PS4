@@ -12,7 +12,7 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 CHECK="$REPO_ROOT/scripts/check-package-contract.py"
 [[ -x "$CHECK" ]] || { echo "ERROR: $CHECK not found" >&2; exit 2; }
 
-TMP="$(mktemp -d /tmp/opencode/package-contract-test.XXXXXX)"
+TMP="$(mktemp -d "${TMPDIR:-/tmp}/package-contract-test.XXXXXX")"
 trap 'rm -rf "$TMP"' EXIT
 
 fail() { echo "FAIL: $*" >&2; exit 1; }

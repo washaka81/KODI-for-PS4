@@ -708,9 +708,9 @@ extern "C" void __wrap_free(void* pointer)
                                 sizeof(info)) != 0)
       {
         CLog::Log(LOGERROR,
-                  "PS4MEM __wrap_free: header page unmapped ptr=%p; "
+                  "PS4MEM __wrap_free: header page unmapped ptr={}; "
                   "leaking instead of faulting in musl free",
-                  pointer);
+                  static_cast<void*>(pointer));
         return;
       }
     }

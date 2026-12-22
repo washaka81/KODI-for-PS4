@@ -4,16 +4,21 @@ A source-only port of **Kodi 22.0 RC2 Piers** to the PlayStation 4,
 built with the OpenOrbis toolchain and a small GLES2/EGL translator on
 top of **sceGnm + sceVideoOut** (no Piglet/OpenGL).
 
-The Kodi PS4 **runtime environment is official**. The published runtime
+The Kodi PS4 **runtime environment is official**. The published baseline
 release is **`0.1.4a`** (binary `APP_VER` `0.1.4a`), tag `v0.1.4a`.
-The latest validated local candidate is **`0.1.4cj`** (`APP_VER`
-`0.1.4cj`), a development build that is **not published**. It carries
-the runtime journal, the SQLite WAL/lock VFS fix, main-program symbol
-resolution and the generic libretro core recipe, with DOOM running from
-the add-on manager on console. This source snapshot is
-**`0.1.6-alpha-1`** (`v0.1.6-alpha-1`); the planned binary label is
-`0.1.6a1` (not built). Earlier `0.1.4b`–`0.1.4u` builds were test probes,
-not releases.
+The current pre-release is **`0.1.7-alpha-1`** (`APP_VER` `0.1.7a1`),
+tag `v0.1.7-alpha-1`: it fixes the two runtime crashes from issue #2
+(libc++ `ETIMEDOUT` at startup and libc++abi `__cxa_guard_acquire` on
+add-on download), adds the map-independent toolchain patches and clean-host
+build fixes, and carries the 0.1.6 runtime line (embedded CPython 3.14.6
+module set, dynamic host module loader, SQLite WAL/lock VFS, runtime
+journal, memory policy and `/proc` view, TLS and HTTP pool translations,
+audio sink, game input and add-on allocator/CRT fixes). Its generic
+precompiled shader loader ships only Kodi GUI/video shader blobs; optional
+add-on shader presets are not part of the base package. A validated PS4
+PKG (`kodi-ps4-0.1.7-alpha-1.pkg`) is attached to the GitHub release as a
+separate asset. Earlier `0.1.4b`–`0.1.4u` and `0.1.6e`–`0.1.6l` builds
+were local test probes/candidates and are not published as releases.
 
 This repository contains **only the port**: patch series, overlay,
 translators, platform glue, build scripts and public documentation.
@@ -47,25 +52,22 @@ working tree.
 
 | Item | Value |
 |---|---|
-| Published runtime | `0.1.4a` |
-| Source release | `0.1.6-alpha-1` (tag `v0.1.6-alpha-1`) |
-| Binary `APP_VER` candidate | `0.1.4cj` (not published) |
-| Planned binary label | `0.1.6a1` (not built) |
+| Published runtime baseline | `0.1.4a` |
+| Current pre-release | `0.1.7-alpha-1` (tag `v0.1.7-alpha-1`) |
+| Binary `APP_VER` | `0.1.7a1` |
+| Binary package | `kodi-ps4-0.1.7-alpha-1.pkg` (GitHub release asset) |
 | Kodi base | 22.0 RC2 Piers (`d686683a55d5`) |
 | Runtime mode | runtime-only: no static PVR, no game cores |
-| Build | `release-audit` PASS, `pkg_validate` PASS |
-| Runtime code | `0.1.4cj` validated on console (2026-12-13) |
+| Build | `PS4_DIAG=OFF`, `SLIM_PKG=1`, `SKIP_PVR_BUILD=1`; strict `release-audit`, `pkg_validate` PASS |
+| Console validation | source line validated: clean boot, `crash.log` 0 B, concurrent repository updates and HTTPS add-on download/install without `__cxa_guard_acquire` abort |
 
-The runtime environment is official. `0.1.4a` is the published
-runtime-only release. `0.1.4cj` is the latest validated local candidate,
-**not published**: runtime-only, no static PVR and no game cores; it
-adds the runtime journal, the SQLite WAL/lock VFS fix, main-program
-symbol resolution and the generic libretro core recipe. The source
-snapshot is `0.1.6-alpha-1`; the planned binary label `0.1.6a1` is not
-built yet.
-Nothing is published before console validation and the publication
-decision. Binary packages are distributed separately; this repository
-contains no PKGs, logs, sessions or console captures.
+The runtime environment is official. `0.1.4a` is the published baseline
+runtime-only release. `0.1.7-alpha-1` is the current source and binary
+pre-release based on the console-validated source line; runtime-only, no
+static PVR and no game cores. The repository snapshot contains port code
+and public documentation; the matching PKG is attached to the GitHub
+release as a separate asset, never committed to the repository. Logs,
+sessions and console captures are not published.
 
 ## Features
 
@@ -100,7 +102,9 @@ tone-mapped to SDR.
   container on other systems.
 - `git`, `curl`, `tar`, `clang`, `cmake`, `make`, `ar`, `python3`,
   `pkg-config`, `glslc` and the PCRE2 development files (`libpcre2-8`)
-  used by the host SWIG build.
+  used by the host SWIG build. On Debian/Ubuntu the build scripts also
+  need `python3-mako`, `glslang-tools`, `spirv-tools`, `libtool-bin` and
+  `liblzo2-dev`.
 - OpenOrbis PS4 toolchain, or `PS4SDK`/`OO_PS4_TOOLCHAIN` pointing to an
   existing one.
 - `PkgTool.Core` for packaging. `pkg_build` may need OpenSSL 1.1; point
@@ -146,13 +150,15 @@ this repository or the PKG.
 
 A typical flow:
 
-1. Copy the PKG to the console package directory.
-2. Install it from the Package Installer/FPKG.
-3. Launch Kodi from the XMB.
-4. Configure playlists, EPG, artwork and add-ons in Kodi.
+1. Download `kodi-ps4-0.1.7-alpha-1.pkg` from the GitHub release and
+   verify its SHA-256 against the release notes.
+2. Copy the PKG to the console package directory.
+3. Install it from the Package Installer/FPKG.
+4. Launch Kodi from the XMB.
+5. Configure playlists, EPG, artwork and add-ons in Kodi.
 
-The repository does not publish binaries, PKGs, console logs or
-coredumps.
+The source repository contains no PKGs, console logs or coredumps. The
+validated PKG for `0.1.7-alpha-1` is attached only to the GitHub release.
 
 ## Runtime and add-ons
 
@@ -191,9 +197,11 @@ Before a build is considered ready:
 - shutdown reaches `PS4RUNTIME stop` and `Exiting` without a hang,
   SIGSEGV or system coredump.
 
-The current runtime code was validated on console as `0.1.3bd`. Its
-shutdown uses `sceSystemServiceLoadExec("exit")` so PS4 does not reject
-libc's `_exit` with SIGSYS and create a coredump.
+The runtime source line was validated on console with build `0.1.6l`
+(same code as this release); the `0.1.7-alpha-1` release package passes
+the strict `release-audit` and `pkg_validate` gates. Its shutdown uses
+`sceSystemServiceLoadExec("exit")` so PS4 does not reject libc's `_exit`
+with SIGSYS and create a coredump.
 
 Known limitations are tracked in [`docs/STATUS.md`](docs/STATUS.md); a
 temporary guard is diagnostic, never the final behaviour.
@@ -253,20 +261,21 @@ Third-party components under `tools/` keep their own licenses.
 
 ## FAQ
 
-### Why does the runtime use `0.1.4a`, `0.1.4b`, …?
+### Why does the runtime use `0.1.4a`, `0.1.6e`, `0.1.7-alpha-1`, …?
 
-`0.1.4a` is the published runtime-only release and the source tag is
-`v0.1.4a`. `0.1.4b`–`0.1.4u` were diagnostic builds and are not
-published as releases. `0.1.4cj` is the latest validated local
-candidate and remains unpublished pending the second-add-on matrix and
-the slim `0.1.6a1` package. The current source snapshot is
-`0.1.6-alpha-1`, tagged `v0.1.6-alpha-1`.
+`0.1.4a` is the published runtime-only baseline release and the source
+tag is `v0.1.4a`. `0.1.4b`–`0.1.4u` and `0.1.6e`–`0.1.6l` were local
+diagnostic/candidate builds and are not published as releases. The
+current pre-release is `0.1.7-alpha-1`, tagged `v0.1.7-alpha-1` with
+binary label `0.1.7a1`.
 
 ### Where is the PKG?
 
-Not in this repository. GitHub receives only the port code. The PKG is
-distributed through the package channel and its SHA-256 is recorded in
-[`CHANGELOG.md`](CHANGELOG.md).
+The source repository contains no binaries. The validated PKG for
+`0.1.7-alpha-1` is attached to the GitHub release as a separate asset;
+its size and SHA-256 are recorded in [`CHANGELOG.md`](CHANGELOG.md) and
+the release notes. Logs, console captures and user data are never
+published.
 
 ### Does the port patch add-ons or emulators?
 

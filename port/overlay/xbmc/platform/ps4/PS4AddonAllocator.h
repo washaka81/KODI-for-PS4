@@ -56,8 +56,8 @@ struct ps4_addon_allocator
   /* Optional (size >= 56): host malloc_usable_size, or null. */
   uint64_t (*malloc_usable_size)(void*);
   /* Optional (size >= 88): host module loader (PS4ModuleHost), or null.
-   * The add-on CRT's dlopen/dlsym/dlclose/dlerror forward here so add-ons
-   * that dlopen their own payloads (e.g. libretro cores) work unpatched. */
+   * The add-on CRT's dlopen/dlsym/dlclose/dlerror forward here so binary
+   * add-ons that load their own payloads work unpatched. */
   void* (*dlopen)(const char*, int);
   void* (*dlsym)(void*, const char*);
   int (*dlclose)(void*);

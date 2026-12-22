@@ -107,6 +107,13 @@ fi
 rm -rf "$OUT/port/diag"
 [[ ! -e "$OUT/port/diag" ]] || die "port/diag leaked into the public snapshot"
 
+# An add-on's curated shader presets (game.shader.presets) are not part of
+# the generic runtime: keep them out of the public snapshot and base PKG.
+rm -rf "$OUT/port/shaders"
+rm -f "$OUT/scripts/build-crt-shader-addon.sh" \
+      "$OUT/scripts/gen-crt-shader-bins.py" \
+      "$OUT/scripts/install-crt-shader-addon.sh"
+
 # The public docs index is curated; the development index points to
 # sessions and plans that are intentionally not published.
 cat > "$OUT/docs/README.md" <<'EOF'

@@ -32,12 +32,15 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--shaders-dir", default=str(ROOT / "src/kodi/system/shaders/GLES/2.0"))
     ap.add_argument("--out", default=str(ROOT / "build/shaderbin"))
+    ap.add_argument("--strip-crt", action="store_true",
+                    help="remove precompiled shader-preset blobs from --out")
     args = ap.parse_args()
 
     g = load_generator()
     out = pathlib.Path(args.out)
     shaders = pathlib.Path(args.shaders_dir)
     missing = []
+    official = set()
 
     for vert, frag in g.GUI_SHADERS:
         if "_oes" in vert or "_oes" in frag:
@@ -51,6 +54,7 @@ def main() -> int:
             for fname in (vert, frag):
                 final = g.insert_prefix((shaders / fname).read_bytes(), defines)
                 hash_ = f"{g.djb2(final):08x}"
+                official.add(hash_)
                 if not (out / f"{hash_}.bin").exists():
                     missing.append(f"{fname} {hash_}")
 
@@ -85,6 +89,7 @@ def main() -> int:
     for tag, frag, defines, is_base in vgen.fragment_variants(str(shaders)):
         final = vgen.final_source(str(shaders), "fragment", frag, defines)
         hash_ = f"{g.djb2(final):08x}"
+        official.add(hash_)
         blob = out / f"{hash_}.bin"
         if not blob.exists():
             missing.append(f"{frag} {tag or 'base'} {hash_}")
@@ -98,6 +103,37 @@ def main() -> int:
                 elif stable_path.read_bytes() != blob.read_bytes():
                     missing.append(f"{stable_path.name} != {hash_}.bin")
 
+    # RetroPlayer shader presets (port/shaders/crt) are compiled offline for
+    # the same PS4 shader-binary loader.  Check every referenced shader stage
+    # exists and embeds the exact final ES source (catches CRLF or stale files).
+    crt_hashes = set()
+    crt_dir = ROOT / "port" / "shaders" / "crt"
+    if crt_dir.is_dir():
+        crt_script = ROOT / "scripts" / "gen-crt-shader-bins.py"
+        spec = importlib.util.spec_from_file_location("gen_crt_shader_bins", crt_script)
+        cgen = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(cgen)
+        crt_presets = cgen.collect_presets(crt_dir)
+        for shader_path in cgen.collect_shaders(crt_presets):
+            with shader_path.open("r", encoding="utf-8", newline="") as fh:
+                source = fh.read()
+            for stage in ("vertex", "fragment"):
+                final_text = cgen.kodi_final_source(source, stage)
+                final = final_text.encode("utf-8")
+                hash_ = f"{g.djb2(final):08x}"
+                crt_hashes.add(hash_)
+                blob = out / f"{hash_}.bin"
+                if not blob.exists():
+                    missing.append(f"crt/{shader_path.name} {stage} {hash_}")
+                    continue
+                raw = blob.read_bytes()
+                if len(raw) < 20:
+                    missing.append(f"crt/{shader_path.name} {stage} truncated")
+                    continue
+                src_len = struct.unpack_from("<I", raw, 16)[0]
+                if raw[20:20 + src_len] != final:
+                    missing.append(f"crt/{shader_path.name} {stage} stale")
+
     if missing:
         print("ERROR: build/shaderbin does not match the current shader sources:", file=sys.stderr)
         for item in missing:
@@ -105,7 +141,17 @@ def main() -> int:
         print("Regenerate with:", file=sys.stderr)
         print("  python3 scripts/gen-shader-bins.py --shaders-dir src/kodi/system/shaders/GLES/2.0 --out build/shaderbin", file=sys.stderr)
         print("  python3 scripts/gen-video-shader-bins.py --shaders-dir src/kodi/system/shaders/GLES/2.0 --out build/shaderbin", file=sys.stderr)
+        print("  python3 scripts/gen-crt-shader-bins.py --shaders-dir port/shaders/crt --out build/shaderbin", file=sys.stderr)
         return 1
+
+    if args.strip_crt:
+        removed = 0
+        for hash_ in sorted(crt_hashes - official):
+            blob = out / f"{hash_}.bin"
+            if blob.exists():
+                blob.unlink()
+                removed += 1
+        print(f"stripped {removed} shader-preset blob(s) from {out}")
 
     print(f"shaderbin OK: {out} matches the current GLES sources")
     return 0

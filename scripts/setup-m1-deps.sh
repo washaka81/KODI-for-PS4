@@ -52,6 +52,11 @@ die() { printf '\033[1;31m[fail]\033[0m %s\n' "$*" >&2; exit 1; }
 
 [[ -d "$PS4SDK/include" ]] || die "PS4 SDK not found at $PS4SDK (set PS4SDK=...)"
 
+# Apply the runtime-critical patches to the prebuilt static libraries before
+# anything links against them: libc++ ETIMEDOUT, libc++abi thread-id guards
+# and libc 4-byte wchar_t functions.  Idempotent.
+"$REPO_ROOT/scripts/patch-toolchain.sh" --toolchain "$PS4SDK"
+
 # --------------------------------------------------------------------------
 # 1. SDK patches owned by this repo
 # --------------------------------------------------------------------------
@@ -63,6 +68,19 @@ if [[ $FORCE -eq 1 || ! -f "$PS4SDK/include/ranges" ]] || \
   cp "$REPO_ROOT/tools/ps4/include/ranges" "$PS4SDK/include/ranges"
 else
   ok "std::ranges polyfill up to date"
+fi
+
+# Kodi consumes xg::Guid from <crossguid/guid.hpp> (HAVE_NEW_CROSSGUID) but
+# the PS4 build disables CrossGUID staging in the port series and the SDK
+# does not ship the header.  Install the header-only replacement kept under
+# tools/ps4/include.
+if [[ $FORCE -eq 1 || ! -f "$PS4SDK/include/crossguid/guid.hpp" ]] || \
+   ! cmp -s "$REPO_ROOT/tools/ps4/include/crossguid/guid.hpp" "$PS4SDK/include/crossguid/guid.hpp"; then
+  log "installing crossguid header -> $PS4SDK/include/crossguid/guid.hpp"
+  mkdir -p "$PS4SDK/include/crossguid"
+  cp "$REPO_ROOT/tools/ps4/include/crossguid/guid.hpp" "$PS4SDK/include/crossguid/guid.hpp"
+else
+  ok "crossguid header up to date"
 fi
 
 if [[ $FORCE -eq 1 || ! -f "$PS4SDK/include/sys/sysctl.h" ]] || \
@@ -230,6 +248,8 @@ cp "$PS4SDK/include/netinet/in.h" "$STAGE_SDK/netinet/in.h"
 mkdir -p "$STAGE_SDK/sys"
 cp "$PS4SDK/include/sys/endian.h" "$STAGE_SDK/sys/endian.h"
 cp "$PS4SDK/include/math.h" "$STAGE_SDK/math.h"
+mkdir -p "$STAGE_SDK/crossguid"
+cp "$PS4SDK/include/crossguid/guid.hpp" "$STAGE_SDK/crossguid/guid.hpp"
 # The SDK does not ship the compiler intrinsics headers, which some of the
 # dependencies (harfbuzz) need.  Only the x86 ones are staged, so the
 # compiler provided std* headers keep their precedence.
@@ -434,12 +454,15 @@ if [[ $FORCE -eq 1 || ! -f "$DEPS_PS4/lib/libcrypto.a" ]]; then
   # The PS4 SDK only has the XSI strerror_r, so _GNU_SOURCE must not be
   # defined or OpenSSL picks the wrong variant of it.  _BSD_SOURCE gives
   # access to the BSD extensions (like _setjmp) that it needs.
-  CC=clang \
-  CFLAGS="--target=x86_64-pc-freebsd12-elf -fPIC -funwind-tables -nostdinc -isysroot $PS4SDK -isystem $PS4SDK/include -isystem $PS4SDK/include/c++/v1 -isystem $STAGE_SDK -isystem $clang_resource/include -D_BSD_SOURCE -D_XOPEN_SOURCE=700 -D_POSIX_C_SOURCE=200809L" \
-  LDFLAGS="-nostdlib -fuse-ld=lld -pie -Wl,-m,elf_x86_64 -Wl,--script,$PS4SDK/link.x -Wl,--eh-frame-hdr -L$PS4SDK/lib -lc -lkernel -lc++" \
   # Keep the x86-64 assembly: the Jaguar has AVX/AES-NI and those paths are
   # fast.  The unsupported ADX/BMI2/AVX2 bits are cleared at runtime in
   # CApplication::Initialize via OPENSSL_ia32cap_P[2], before PVR/TLS.
+  # Comments must stay outside the backslash-continued environment block:
+  # a comment after a trailing backslash joins the command line and breaks
+  # the CC/CFLAGS/LDFLAGS assignments.
+  CC=clang \
+  CFLAGS="--target=x86_64-pc-freebsd12-elf -fPIC -funwind-tables -nostdinc -isysroot $PS4SDK -isystem $PS4SDK/include -isystem $PS4SDK/include/c++/v1 -isystem $STAGE_SDK -isystem $clang_resource/include -D_BSD_SOURCE -D_XOPEN_SOURCE=700 -D_POSIX_C_SOURCE=200809L" \
+  LDFLAGS="-nostdlib -fuse-ld=lld -pie -Wl,-m,elf_x86_64 -Wl,--script,$PS4SDK/link.x -Wl,--eh-frame-hdr -L$PS4SDK/lib -lc -lkernel -lc++" \
   perl ./Configure BSD-x86_64 --prefix="$DEPS_PS4" --openssldir="$DEPS_PS4/ssl" \
     no-shared no-tests no-legacy no-dso no-engine no-async \
     >"$work/openssl.log" 2>&1 || { tail -30 "$work/openssl.log"; die "OpenSSL configure failed"; }
@@ -513,7 +536,7 @@ else
 fi
 
 # --------------------------------------------------------------------------
-# PVR extras: pugixml and liblzma for pvr.iptvsimple
+# PVR extras: pugixml and liblzma for the optional PVR test add-on
 # --------------------------------------------------------------------------
 # The IPTV addon parses XMLTV/EPG with pugixml and reads .xz playlists with
 # liblzma.  Both are built here so scripts/build-pvr-iptvsimple.sh can run
@@ -1724,6 +1747,12 @@ fi
 # check-ps4-native-libs.py --strict can pass and the link line stays clean.
 if [[ -f "$REPO_ROOT/scripts/trim-ps4-dep-link-flags.py" ]]; then
   python3 "$REPO_ROOT/scripts/trim-ps4-dep-link-flags.py" "$DEPS_PS4" || true
+fi
+
+# FFmpeg's .pc files carry -latomic, but the target uses inline atomics.  An
+# empty archive satisfies a fresh dependency tree's link on every host.
+if [[ -d "$DEPS_PS4/lib" && ! -e "$DEPS_PS4/lib/libatomic.a" ]]; then
+  ar rcs "$DEPS_PS4/lib/libatomic.a"
 fi
 
 echo

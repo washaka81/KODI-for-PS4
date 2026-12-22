@@ -71,8 +71,8 @@ patch -d "$SRC" -p1 --forward < "$TOOLS/cpython-${VERSION}-encodings-debug.patch
 # con EPROTONOSUPPORT (43), igual que libcurl; no pasar esos flags.
 patch -d "$SRC" -p1 --forward < "$TOOLS/cpython-${VERSION}-orbis-socket.patch" \
   || die "CPython Orbis socket patch failed"
-# Orbis no implementa uname(): os.uname() devuelve ENOSYS y platform.uname()
-# rompe service.xbmc.versioncheck.  Tratarlo como "no disponible".
+# Orbis no implementa uname(): os.uname() devuelve ENOSYS y los servicios
+# Python que lo consultan fallan.  Tratarlo como "no disponible".
 patch -d "$SRC" -p1 --forward < "$TOOLS/cpython-${VERSION}-platform-orbis.patch" \
   || die "CPython Orbis platform patch failed"
 

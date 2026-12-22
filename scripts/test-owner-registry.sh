@@ -8,7 +8,7 @@
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-OUT="${OUT:-/tmp/opencode/owner_registry_test}"
+OUT="${OUT:-${TMPDIR:-/tmp}/owner_registry_test}"
 CXX="${CXX:-g++}"
 PLATFORM_DIR="${PLATFORM_DIR:-$REPO_ROOT/src/kodi/xbmc/platform/ps4}"
 if [[ ! -f "$PLATFORM_DIR/PS4OwnerRegistry.h" ]]; then

@@ -212,14 +212,17 @@ PY
     echo "ERROR: build/shaderbin not found; generate the shader blobs before packaging" >&2
     exit 1
   fi
+  mkdir -p "$STAGE/media/kodi/system/shaders/bin"
+  cp -a "$ROOT_DIR/build/shaderbin/." "$STAGE/media/kodi/system/shaders/bin/"
+  # Validate the staged blobs and, for the base package, strip the optional
+  # shader-preset blobs (those belong to an add-on, never to the generic PKG).
   if ! python3 "$ROOT_DIR/scripts/check-shader-bins.py" \
       --shaders-dir "$KODI_DIR/system/shaders/GLES/2.0" \
-      --out "$ROOT_DIR/build/shaderbin"; then
+      --out "$STAGE/media/kodi/system/shaders/bin" \
+      --strip-crt; then
     echo "ERROR: stale shader blobs; refusing to package a black GUI" >&2
     exit 1
   fi
-  mkdir -p "$STAGE/media/kodi/system/shaders/bin"
-  cp -a "$ROOT_DIR/build/shaderbin/." "$STAGE/media/kodi/system/shaders/bin/"
   echo "Shader blobs: $(ls "$STAGE/media/kodi/system/shaders/bin" | wc -l)"
   # Desktop GL shaders are not used on the PS4 (GLES); drop the sources but
   # keep the GLES sources and the precompiled blobs.
@@ -229,26 +232,17 @@ PY
   fi
 fi
 
-# System helper files from the OpenOrbis samples.
-SDK_SAMPLE_DIR="${SDK_SAMPLE_DIR:-$PS4SDK/samples/graphics}"
-copy_sample_file() {
-  local rel="$1" dest="$2"
-  if [[ -f "$SDK_SAMPLE_DIR/$rel" ]]; then
-    cp "$SDK_SAMPLE_DIR/$rel" "$dest"
-    return
-  fi
-  local sample_pkg tmp
-  sample_pkg="$(find "$PS4SDK/samples" -name '*.pkg' | head -1)"
-  [[ -n "$sample_pkg" ]] || { echo "ERROR: no OpenOrbis sample package found for $rel" >&2; exit 1; }
-  tmp="$(mktemp -d)"
-  "$TOOLS/PkgTool.Core" pkg_extract "$sample_pkg" "$tmp" >/dev/null
-  cp "$tmp/uroot/$rel" "$dest"
-  rm -rf "$tmp"
-}
-copy_sample_file "sce_sys/keystone" "$STAGE/sce_sys/keystone"
-copy_sample_file "sce_sys/about/right.sprx" "$STAGE/sce_sys/about/right.sprx"
-copy_sample_file "sce_module/libc.prx" "$STAGE/sce_module/libc.prx"
-copy_sample_file "sce_module/libSceFios2.prx" "$STAGE/sce_module/libSceFios2.prx"
+# System helper files from the OpenOrbis toolchain.  The three support modules
+# are required; keystone is optional because LibOrbisPkg generates it when the
+# GP4 project omits it (fresh toolchain releases do not ship a keystone file).
+"$ROOT_DIR/scripts/copy-ps4-sdk-file.sh" "$PS4SDK" \
+  "sce_sys/keystone" "$STAGE/sce_sys/keystone" --optional
+"$ROOT_DIR/scripts/copy-ps4-sdk-file.sh" "$PS4SDK" \
+  "sce_sys/about/right.sprx" "$STAGE/sce_sys/about/right.sprx"
+"$ROOT_DIR/scripts/copy-ps4-sdk-file.sh" "$PS4SDK" \
+  "sce_module/libc.prx" "$STAGE/sce_module/libc.prx"
+"$ROOT_DIR/scripts/copy-ps4-sdk-file.sh" "$PS4SDK" \
+  "sce_module/libSceFios2.prx" "$STAGE/sce_module/libSceFios2.prx"
 
 SFO="$STAGE/sce_sys/param.sfo"
 "$TOOLS/PkgTool.Core" sfo_new "$SFO"

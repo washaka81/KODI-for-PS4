@@ -401,8 +401,10 @@ int printf(const char* fmt, ...)
 /* musl's ioctl object calls the internal _ioctl by name.  When no other
  * object in the add-on pulls in the TU that defines it, the PRX is left
  * with an unresolved _ioctl import and sceKernelLoadStartModule rejects
- * the module (0x8002000d, seen with game.libretro).  Forward it to the
- * public ioctl, which the system library resolves. */
+ * the module (0x8002000d, seen with a binary add-on).  Forward it to the
+ * public ioctl, which resolves to libkernel because libc-hostalloc.a
+ * drops ioctl.lo (see build-ps4-addon-shim.sh): keeping the libc ioctl
+ * here would recurse _ioctl -> ioctl -> _ioctl until the stack dies. */
 int _ioctl(int fd, unsigned long request, ...)
 {
   va_list ap;
@@ -412,12 +414,66 @@ int _ioctl(int fd, unsigned long request, ...)
   return ioctl(fd, request, arg);
 }
 
+/* --- fopen split diagnostic --------------------------------------------
+ *
+ * The write-mode fopen crashes inside musl stdio on Orbis while read-mode
+ * opens work.  With the /data/kodi-ps4/prx-stdio-diag marker the call is
+ * split into open() + fdopen() with a marker after each, so the crash is
+ * pinned to one of them.  Without the marker it calls the real fopen.
+ */
+extern FILE* __real_fopen(const char* path, const char* mode);
+
+static int ps4crt_diag_enabled(void)
+{
+  static int enabled = -1;
+  if (enabled < 0)
+    enabled = access("/data/kodi-ps4/prx-stdio-diag", F_OK) == 0;
+  return enabled;
+}
+
+static void ps4crt_diag(const char* what, long value)
+{
+  char line[96];
+  const int length = snprintf(line, sizeof(line), "diag %s %ld\n", what, value);
+  if (length > 0)
+    (void)ps4crt_write_all(line, (size_t)length);
+}
+
+static int ps4crt_mode_flags(const char* mode)
+{
+  const int plus = strchr(mode, '+') != NULL;
+  switch (mode[0])
+  {
+    case 'r': return plus ? O_RDWR : O_RDONLY;
+    case 'w': return (plus ? O_RDWR : O_WRONLY) | O_CREAT | O_TRUNC;
+    case 'a': return (plus ? O_RDWR : O_WRONLY) | O_CREAT | O_APPEND;
+    default: errno = EINVAL; return -1;
+  }
+}
+
+FILE* __wrap_fopen(const char* path, const char* mode)
+{
+  if (path == NULL || mode == NULL || !ps4crt_diag_enabled())
+    return __real_fopen(path, mode);
+  const int flags = ps4crt_mode_flags(mode);
+  ps4crt_diag("fopen-mode", flags);
+  const int fd = flags < 0 ? -1 : open(path, flags, 0666);
+  ps4crt_diag("fopen-open", fd);
+  if (fd < 0)
+    return NULL;
+  FILE* const file = fdopen(fd, mode);
+  ps4crt_diag("fopen-fdopen", (long)(intptr_t)file);
+  if (file == NULL)
+    close(fd);
+  return file;
+}
+
 /* --- fstat/stat size correction (Orbis) ---------------------------------
  *
  * The Orbis kernel reports stale st_size values from fstat()/stat(): a
  * fresh descriptor can see a previous on-disk state. Kodi's own VFS
- * works around it with lseek; add-ons and libretro cores link their own
- * libc, so the CRT corrects the size here for every add-on linked with
+ * works around it with lseek; binary add-ons link their own libc, so the
+ * CRT corrects the size here for every add-on linked with
  * --wrap=fstat/--wrap=stat (link-ps4-addon.sh). lseek is trustworthy.
  */
 extern int __real_fstat(int fd, struct stat* st);
@@ -463,8 +519,8 @@ int __wrap_stat(const char* path, struct stat* st)
 
 /* ------------------------------------------------------------------------- */
 /* dlopen family: forward to the host module loader when the table carries */
-/* it (size >= 88).  Add-ons that dlopen payloads (libretro cores) work     */
-/* unpatched this way; without the fields this stays ENOSYS/null.           */
+/* it (size >= 88).  Add-ons that dlopen their own payloads work unpatched; */
+/* without the fields this stays ENOSYS/null.                               */
 /* ------------------------------------------------------------------------- */
 
 void* dlopen(const char* path, int flags)

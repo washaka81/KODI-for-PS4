@@ -19,7 +19,7 @@ fi
 CONSOLE="${CONSOLE:-192.0.2.11}"
 FTP="ftp://${CONSOLE}:2121"
 DATA="/data/kodi-ps4"
-LOCAL="$(mktemp -d /tmp/opencode/sendfile-test.XXXXXX)"
+LOCAL="$(mktemp -d "${TMPDIR:-/tmp}/sendfile-test.XXXXXX")"
 trap 'rm -rf "$LOCAL"' EXIT
 
 log() { printf '\033[1;36m[sendfile]\033[0m %s\n' "$*"; }

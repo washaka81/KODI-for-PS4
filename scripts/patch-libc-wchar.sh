@@ -12,7 +12,11 @@ set -euo pipefail
 
 TOOLCHAIN="${OO_PS4_TOOLCHAIN:-${HOME}/ps4sdk/OpenOrbis/PS4Toolchain}"
 LIBC="$TOOLCHAIN/lib/libc.a"
-CLANGXX="${CLANGXX:-/usr/bin/clang++}"
+CLANGXX="${CLANGXX:-$(command -v clang++ || true)}"
+[[ -n "$CLANGXX" && -x "$CLANGXX" ]] || {
+  echo "clang++ not found in PATH (set CLANGXX=...)" >&2
+  exit 1
+}
 
 if [[ ! -f "$LIBC" ]]; then
   echo "libc.a not found at $LIBC" >&2

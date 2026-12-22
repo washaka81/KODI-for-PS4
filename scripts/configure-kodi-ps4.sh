@@ -22,6 +22,10 @@ export PS4SDK
 export OO_PS4_TOOLCHAIN="$PS4SDK"
 export DEPS_PS4
 
+# The prebuilt OpenOrbis libc++/libc++abi/libc need the runtime patches
+# (ETIMEDOUT, thread-id-free __cxa_guard, 4-byte wchar_t) before linking.
+"$REPO_ROOT/scripts/patch-toolchain.sh" --toolchain "$PS4SDK"
+
 # Remove dead SceAppContent/SceRtc/SceShellCoreUtil flags baked into the
 # dependency .pc/CMake metadata; --as-needed drops them but they make the
 # native-library strict gate fail and add link noise.

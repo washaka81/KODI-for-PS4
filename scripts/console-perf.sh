@@ -27,7 +27,7 @@ OUT="${1:-${REPO_ROOT}/build/perf-${STAMP}.log}"
 log() { printf '\033[1;36m[perf]\033[0m %s\n' "$*"; }
 
 mkdir -p "$(dirname "$OUT")"
-MARKER="$(mktemp /tmp/opencode/perf-dump.XXXXXX)"
+MARKER="$(mktemp "${TMPDIR:-/tmp}/perf-dump.XXXXXX")"
 trap 'rm -f "$MARKER"' EXIT
 : >"$MARKER"
 

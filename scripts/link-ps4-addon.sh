@@ -4,18 +4,18 @@
 #
 # The archive must have been compiled with the PS4 toolchain.  The link uses
 # the common CRT, libps4addonshim.a (one heap with the host) and
-# libc-hostalloc.a (the toolchain libc without its allocator objects).
+# libc-hostalloc.a (the toolchain libc without its allocator/ioctl objects).
 #
 # Usage:
-#   ./scripts/link-ps4-addon.sh --archive pvr.iptvsimple.a --out build/.../pvr.iptvsimple
+#   ./scripts/link-ps4-addon.sh --archive example-addon.a --out build/.../example-addon
 #   ./scripts/link-ps4-addon.sh --archive foo.a --out /tmp/foo --libs "-lpugixml -llzma -lz"
 #   ./scripts/link-ps4-addon.sh --libretro --archive libretro-core.a --out build/core
 #
 # --libretro keeps and exports the standard libretro API entry points
 # (retro_init, retro_run, ...) instead of the Kodi add-on (ADDON_*) ones, so
-# any libretro core loads through the game.libretro wrapper.  The archive must
-# have been compiled with the PS4 toolchain; core-specific libraries go in
-# --libs.
+# any libretro core loads through a libretro frontend add-on.  The archive
+# must have been compiled with the PS4 toolchain; core-specific libraries go
+# in --libs.
 #
 set -euo pipefail
 
@@ -29,9 +29,9 @@ LIBS="-lpugixml -llzma -lz"
 PAID="${PS4_ADDON_PAID:-0x3800000000000035}"
 MODE="addon"
 
-# The libretro frontend (game.libretro wrapper) resolves these through the
-# host loader; -u keeps them from being garbage collected so they stay in
-# .dynsym.  Standard libretro API, no core-specific names.
+# The libretro frontend add-on resolves these through the host loader; -u
+# keeps them from being garbage collected so they stay in .dynsym.  Standard
+# libretro API, no core-specific names.
 LIBRETRO_SYMBOLS=(
   retro_init retro_deinit retro_api_version
   retro_get_system_info retro_get_system_av_info retro_get_region
@@ -95,7 +95,7 @@ fi
 ld.lld -m elf_x86_64 -pie --script "$SHIM_DIR/ps4-addon-link.x" -e _init \
   --eh-frame-hdr -L"$TOOLCHAIN/lib" -L"$DEPS/lib" \
   "${KEEP_SYMBOLS[@]}" "${EXPORT_SYMBOLS[@]}" -u __cxa_finalize -u __init_libc \
-  --wrap=fstat --wrap=stat \
+  --wrap=fstat --wrap=stat --wrap=fopen \
   "$SHIM_DIR/crtprx.o" "$SHIM_DIR/ps4-addon-crt.o" "$SHIM_DIR/ps4-addon-newdelete.o" \
   "${EXTRA_OBJECTS[@]}" "$ARCHIVE" \
   "$SHIM_DIR/libps4addonshim.a" \

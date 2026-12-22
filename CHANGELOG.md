@@ -4,6 +4,59 @@ All published packages of the Kodi PS4 port. The Kodi base is the
 official **22.0-RC2 Piers** release
 (`d686683a55d50e576dd282f53fb2bf9914931b38`).
 
+## [0.1.7-alpha-1] — 2026-12-22 — pre-release (source + PS4 PKG)
+
+First public pre-release of the 0.1.7 line with a matching PS4 package
+(`APP_VER` `0.1.7a1`).
+
+- Fixes both crashes reported in issue #2:
+  - toolchain patches run automatically at configure/build time:
+    libc++ `pthread_cond_timedwait` timeout handling (`ETIMEDOUT` 110→60
+    for FreeBSD/Orbis), thread-id-free `__cxa_guard_acquire/release/abort`
+    replacement (shared pthread mutex/condition variable, Itanium guard
+    bytes), and the 4-byte `wchar_t` shim;
+  - clean-host build fixes: OpenSSL comment continuation in
+    `setup-m1-deps.sh`, conditional `lzma`/`ssl`/`crypto` linking,
+    header-only `crossguid/guid.hpp`, empty `libatomic.a` stub, optional
+    keystone/sample files, portable temporary paths and documented host
+    packages.
+- Generic precompiled PSSL shader-blob loading (`PS4_LoadShaderBinary`) with
+  refreshed GUI/video shader blobs. Add-on-specific shader-preset assets
+  are not part of the base package or public snapshot.
+- Game input: analog sticks and triggers reach game add-ons, phantom boot
+  volume bar fixed, DualShock 4 controller profile data, single-call frame
+  texture upload; add-on CRT `ioctl` recursion fixed for clean exit.
+- Carries the 0.1.6 runtime line: embedded CPython 3.14.6 module set,
+  dynamic host module loader, SQLite WAL/lock VFS, runtime journal, flex
+  memory policy and `/proc` view, TLS curve widening, native HTTP pool,
+  audio sink rewrite and add-on allocator/CRT fixes.
+- Validation: host tests and toolchain patch tests PASS; strict
+  `release-audit` PASS (`PS4_DIAG=OFF`, `SLIM_PKG=1`,
+  `SKIP_PVR_BUILD=1`); `PkgTool.Core pkg_validate` PASS. Console
+  validation of the same source line: clean boot (no
+  `condition_variable timed wait failed`, no `CE-34878-0`), `crash.log`
+  0 B; concurrent repository updates; real HTTPS add-on download/install
+  (`script.module.exifread 3.5.1`) completed without an
+  `__cxa_guard_acquire` abort.
+- PKG: `kodi-ps4-0.1.7-alpha-1.pkg`, `APP_VER` `0.1.7a1`,
+  435814400 bytes, SHA-256
+  `81dbef01c4536cd1f00f9daab3501680baf77343de1c4326260986f159870949`.
+
+## Unreleased — 0.1.6g–0.1.6l (local diagnostic builds, not published)
+
+- Added a generic precompiled PSSL shader loader and fixed the GPU crash
+  in CRT presets (the offline `psbc` compiler mis-tracked the 64-bit
+  descriptor-set pointer SGPR pair `s0:s1`); all GUI/video shader blobs
+  were regenerated. Isolated console selftest PASS on a CRT build; the
+  curated CRT preset assets remain out of the base package.
+- Fixed analog sticks and triggers in game add-ons, the phantom volume bar
+  at boot, the DOOM controller profile data and the DOOM exit `ioctl`
+  recursion; game frames upload in one texture call.
+- `0.1.6l` fixed issue #2 (libc++ `ETIMEDOUT` startup crash and
+  libc++abi `__cxa_guard_acquire` add-on abort) and was validated on
+  console: clean boot, concurrent repository updates and a real HTTPS
+  add-on download/install, `crash.log` 0 B.
+
 ## [0.1.6-alpha-1] — 2026-12-13 — source snapshot
 
 Source-only pre-release; not a binary release. The latest validated local

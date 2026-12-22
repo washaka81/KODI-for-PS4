@@ -1,16 +1,17 @@
 # Packaging policy — Kodi PS4
 
-**Updated:** 2026-12-09
+**Updated:** 2026-12-22
 
 ## 1. One active package and one fallback
 
-- Keep the published runtime (`0.1.4a`), the latest validated candidate
-  (`0.1.4ay`, not published) and at most one fallback.
-- The binary package is distributed separately from this code-only
-  repository. `0.1.4bb` (diag) is built and pending console validation;
-  it is not a release until the soak/TTL checks pass.
-- Regenerate `SHA256SUMS` after every cleanup.
-- Do not accumulate intermediate builds.
+- The console keeps one active package and at most one tested fallback.
+- The published baseline is `0.1.4a`; the current validated pre-release is
+  `0.1.7-alpha-1` (`APP_VER` `0.1.7a1`).
+- The repository snapshot is code-only. A console-validated PKG may be
+  attached to the corresponding GitHub release as a separate asset; it is
+  never committed to the repository.
+- Regenerate `SHA256SUMS` after every cleanup. Do not accumulate
+  intermediate builds.
 
 ## 2. Runtime-only by default
 
@@ -26,20 +27,22 @@
 
 The PKG contains no:
 
-- M3U/EPG lists, channel artwork or `userdata`;
+- M3U/EPG lists, channel artwork, `userdata` or add-on preset assets;
 - IP/MAC addresses, user paths or console-specific memory sizes;
 - provider assets or per-load overrides.
 
-User configuration lives in `userdata`, never in `port/` or the PKG.
-Memory/performance settings must be optional, documented and generic by
-default.
+Precompiled shader blobs for the optional shader-preset add-on are not
+packaged in the base runtime; the base package carries only the GUI/video
+shaders Kodi itself needs. User configuration lives in `userdata`, never
+in `port/` or the PKG. Memory/performance settings must be optional,
+documented and generic by default.
 
 ## 4. Release verification
 
 1. Run the upstream check and review its report.
-2. Build with `./scripts/package-port.sh <version>`; require 0 errors and
-   0 warnings.
-3. Run `PkgTool.Core pkg_validate` on the PKG.
+2. Build with `./scripts/package-port.sh <version>`; require a clean build.
+3. Run `PkgTool.Core pkg_validate` on the PKG and the strict
+   `scripts/release-audit.sh` (`PS4_DIAG=OFF`).
 4. Install and test on a PS4: boot, `crash.log`, clean shutdown and log
    rotation.
 5. Record SHA-256, size, console path and result in `CHANGELOG`, the

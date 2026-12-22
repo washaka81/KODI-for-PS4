@@ -19,7 +19,7 @@ OUT="${1:-${REPO_ROOT}/build/sleep-test-$(date +%Y%m%d-%H%M%S).log}"
 log() { printf '\033[1;36m[sleep-test]\033[0m %s\n' "$*"; }
 
 mkdir -p "$(dirname "$OUT")"
-MARKER="$(mktemp /tmp/opencode/sleep-test.XXXXXX)"
+MARKER="$(mktemp "${TMPDIR:-/tmp}/sleep-test.XXXXXX")"
 trap 'rm -f "$MARKER"' EXIT
 : >"$MARKER"
 

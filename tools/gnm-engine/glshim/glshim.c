@@ -1182,13 +1182,17 @@ void glShimPresent(void) {
 			combined_flip = 0;
 		}
 	}
-	if (!combined_ok && sceGnmSubmitCommandBuffers(1, &dcbaddr, &dcbsize, NULL, 0) != 0) {
-		slog("present: SubmitCommandBuffers failed");
-		shim_set_error(GL_INVALID_OPERATION);
-		*g.label = 1;
-		begin_gpu_frame();
-		g.draw.valid = 0;
-		return;
+	if (!combined_ok) {
+		const int submit_rc =
+		    sceGnmSubmitCommandBuffers(1, &dcbaddr, &dcbsize, NULL, 0);
+		if (submit_rc != 0) {
+			slog("present: SubmitCommandBuffers failed rc=0x%x", submit_rc);
+			shim_set_error(GL_INVALID_OPERATION);
+			*g.label = 1;
+			begin_gpu_frame();
+			g.draw.valid = 0;
+			return;
+		}
 	}
 	const uint64_t submit_us = sceKernelGetProcessTime() - submit_start;
 	uint64_t wait_us = 0;
@@ -1680,8 +1684,11 @@ static const GLubyte k_renderer[] = "sceGnm glshim";
 static const GLubyte k_version[] = "OpenGL ES 2.0 glshim";
 /* glTexImage2D already accepts GL_BGRA_EXT and uploads it as RGBA8; expose
  * the extension so Kodi's texture path can use the native byte order
- * instead of doing a CPU swizzle. */
-static const GLubyte k_extensions[] = "GL_EXT_texture_format_BGRA8888";
+ * instead of doing a CPU swizzle.  GL_EXT_unpack_subimage lets the video
+ * renderer upload a whole frame with GL_UNPACK_ROW_LENGTH in one
+ * glTexSubImage2D instead of one call per row. */
+static const GLubyte k_extensions[] =
+    "GL_EXT_texture_format_BGRA8888 GL_EXT_unpack_subimage";
 static const GLubyte* const k_extension_list[] = {k_extensions};
 const GLubyte* glGetString(GLenum name) {
 	switch (name) {
@@ -3031,31 +3038,63 @@ void glGetProgramInfoLog(GLuint program, GLsizei bufSize, GLsizei* length, GLcha
 		*length = 0;
 }
 
-static uint8_t* uniform_ptr(GLint location, size_t bytes) {
-	ShimProgram* p = program_by_id(g.program);
+/* GLSL ES exposes a uniform declared in both stages as one location that
+ * updates both copies.  The shim stores one push-constant block per stage, so
+ * write every matching stage entry (offsets differ between VS and PS). */
+static const ShimUniRef* uniform_ref_for_location(ShimProgram* p, GLint location) {
 	if (!p || location < 0)
 		return NULL;
-	uint8_t* base = NULL;
-	uint32_t off = (uint32_t)location;
-	if (location >= 0x20000) {
-		base = p->cbuf_ps;
-		off = (uint32_t)location - 0x20000u;
-	} else if (location < 0x10000) {
-		base = p->cbuf_vs;
-	} else {
+	int stage = location >= 0x20000 ? 1 : 0;
+	uint32_t off = stage ? (uint32_t)location - 0x20000u : (uint32_t)location;
+	if (!stage && location >= 0x10000)
 		return NULL;
+	const ShimUniRef* fallback = NULL;
+	for (int i = 0; i < p->nunis; i++) {
+		if (p->unis[i].stage != stage || p->unis[i].off != off)
+			continue;
+		const size_t len = strlen(p->unis[i].name);
+		if (len == 0 || p->unis[i].name[len - 1] != ']')
+			return &p->unis[i];
+		if (!fallback)
+			fallback = &p->unis[i];
 	}
+	return fallback;
+}
+
+static void uniform_store(GLint location, const void* data, size_t bytes) {
+	ShimProgram* p = program_by_id(g.program);
+	if (!p || location < 0 || !data || bytes == 0)
+		return;
+	const ShimUniRef* ref = uniform_ref_for_location(p, location);
+	int wrote = 0;
+	if (ref) {
+		for (int i = 0; i < p->nunis; i++) {
+			if (strcmp(p->unis[i].name, ref->name) != 0)
+				continue;
+			uint8_t* base = p->unis[i].stage ? p->cbuf_ps : p->cbuf_vs;
+			if (!base || (size_t)p->unis[i].off + bytes > p->cbufsize)
+				continue;
+			memcpy(base + p->unis[i].off, data, bytes);
+			wrote = 1;
+		}
+	}
+	if (wrote)
+		return;
+	/* Unknown/non-table location: preserve the raw single-stage write. */
+	int stage = location >= 0x20000 ? 1 : 0;
+	if (!stage && location >= 0x10000)
+		return;
+	uint32_t off = stage ? (uint32_t)location - 0x20000u : (uint32_t)location;
+	uint8_t* base = stage ? p->cbuf_ps : p->cbuf_vs;
 	if (!base || (size_t)off + bytes > p->cbufsize) {
 		shim_set_error(GL_INVALID_VALUE);
-		return NULL;
+		return;
 	}
-	return base + off;
+	memcpy(base + off, data, bytes);
 }
 
 void glUniform1f(GLint location, GLfloat v0) {
-	uint8_t* d = uniform_ptr(location, 4);
-	if (d)
-		memcpy(d, &v0, 4);
+	uniform_store(location, &v0, 4);
 }
 void glUniform1i(GLint location, GLint v0) {
 	/* Sampler uniforms select the GL texture unit.  The descriptor set is
@@ -3077,30 +3116,19 @@ void glUniform1i(GLint location, GLint v0) {
 			}
 		}
 	}
-	uint8_t* d = uniform_ptr(location, 4);
-	if (d)
-		memcpy(d, &v0, 4);
+	uniform_store(location, &v0, 4);
 }
 void glUniform2f(GLint location, GLfloat v0, GLfloat v1) {
-	uint8_t* d = uniform_ptr(location, 8);
-	if (d) {
-		float v[2] = {v0, v1};
-		memcpy(d, v, 8);
-	}
+	float v[2] = {v0, v1};
+	uniform_store(location, v, 8);
 }
 void glUniform3f(GLint location, GLfloat v0, GLfloat v1, GLfloat v2) {
-	uint8_t* d = uniform_ptr(location, 12);
-	if (d) {
-		float v[3] = {v0, v1, v2};
-		memcpy(d, v, 12);
-	}
+	float v[3] = {v0, v1, v2};
+	uniform_store(location, v, 12);
 }
 void glUniform4f(GLint location, GLfloat v0, GLfloat v1, GLfloat v2, GLfloat v3) {
-	uint8_t* d = uniform_ptr(location, 16);
-	if (d) {
-		float v[4] = {v0, v1, v2, v3};
-		memcpy(d, v, 16);
-	}
+	float v[4] = {v0, v1, v2, v3};
+	uniform_store(location, v, 16);
 }
 void glUniform4fv(GLint location, GLsizei count, const GLfloat* value) {
 	/* m_cordStep is the font atlas inverse size (1/width, 1/height). */
@@ -3113,9 +3141,8 @@ void glUniform4fv(GLint location, GLsizei count, const GLfloat* value) {
 			     value[0], value[1], value[2], value[3]);
 		}
 	}
-	uint8_t* d = uniform_ptr(location, (size_t)count * 16);
-	if (d && value && count > 0)
-		memcpy(d, value, (size_t)count * 16);
+	if (value && count > 0)
+		uniform_store(location, value, (size_t)count * 16);
 }
 static int yuv_debug_mode(void) {
 	static int mode = -1;
@@ -3176,8 +3203,7 @@ static int yuvmat_transpose_enabled(void) {
 void glUniformMatrix4fv(GLint location, GLsizei count, GLboolean transpose,
 			const GLfloat* value) {
 	(void)transpose;
-	uint8_t* d = uniform_ptr(location, (size_t)count * 64);
-	if (!d)
+	if (!value || count <= 0)
 		return;
 
 	/* Optional diagnostic: /data/kodi-ps4/ps4-yuvmat-transpose = 1
@@ -3188,7 +3214,7 @@ void glUniformMatrix4fv(GLint location, GLsizei count, GLboolean transpose,
 	    p && p->has_yuvmat
 		? (GLint)(p->yuvmat_off + (p->yuvmat_stage ? 0x20000u : 0u))
 		: -1;
-	if (p && p->has_yuvmat && value && location == yuvloc &&
+	if (p && p->has_yuvmat && location == yuvloc &&
 	    yuvmat_transpose_enabled()) {
 		for (GLsizei i = 0; i < count; i++) {
 			const float* m = value + (size_t)i * 16;
@@ -3196,24 +3222,67 @@ void glUniformMatrix4fv(GLint location, GLsizei count, GLboolean transpose,
 			for (int r = 0; r < 4; r++)
 				for (int c = 0; c < 4; c++)
 					t[r * 4 + c] = m[c * 4 + r];
-			memcpy(d + (size_t)i * 64, t, 64);
+			/* count is 1 in Kodi; offset each matrix if ever larger. */
+			if (count == 1) {
+				uniform_store(location, t, 64);
+			} else {
+				const ShimUniRef* ref = uniform_ref_for_location(p, location);
+				if (!ref)
+					continue;
+				for (int j = 0; j < p->nunis; j++) {
+					if (strcmp(p->unis[j].name, ref->name) != 0)
+						continue;
+					uint8_t* base = p->unis[j].stage ? p->cbuf_ps : p->cbuf_vs;
+					if (base && (size_t)p->unis[j].off + ((size_t)i + 1) * 64 <= p->cbufsize)
+						memcpy(base + p->unis[j].off + (size_t)i * 64, t, 64);
+				}
+			}
 		}
 		return;
 	}
-	if (d && value && count > 0)
-		memcpy(d, value, (size_t)count * 64);
+	uniform_store(location, value, (size_t)count * 64);
 }
 void glUniformMatrix3fv(GLint location, GLsizei count, GLboolean transpose,
 			const GLfloat* value) {
 	(void)transpose;
-	/* std140 mat3 is three vec4s: copy each column padded to 16 bytes. */
-	uint8_t* d = uniform_ptr(location, (size_t)count * 48);
-	if (!d)
+	if (!value || count <= 0)
 		return;
-	for (GLsizei i = 0; i < count; i++) {
-		memcpy(d + i * 48 + 0, value + i * 9 + 0, 12);
-		memcpy(d + i * 48 + 16, value + i * 9 + 3, 12);
-		memcpy(d + i * 48 + 32, value + i * 9 + 6, 12);
+	/* std140 mat3 is three vec4s: copy each column padded to 16 bytes. */
+	ShimProgram* p = program_by_id(g.program);
+	const ShimUniRef* ref = uniform_ref_for_location(p, location);
+	int wrote = 0;
+	if (ref) {
+		for (int j = 0; j < p->nunis; j++) {
+			if (strcmp(p->unis[j].name, ref->name) != 0)
+				continue;
+			uint8_t* base = p->unis[j].stage ? p->cbuf_ps : p->cbuf_vs;
+			if (!base || (size_t)p->unis[j].off + (size_t)count * 48 > p->cbufsize)
+				continue;
+			for (GLsizei i = 0; i < count; i++) {
+				uint8_t* d = base + p->unis[j].off + (size_t)i * 48;
+				memcpy(d + 0, value + i * 9 + 0, 12);
+				memcpy(d + 16, value + i * 9 + 3, 12);
+				memcpy(d + 32, value + i * 9 + 6, 12);
+			}
+			wrote = 1;
+		}
+	}
+	if (!wrote) {
+		int stage = location >= 0x20000 ? 1 : 0;
+		uint32_t off = stage ? (uint32_t)location - 0x20000u : (uint32_t)location;
+		uint8_t* d = p ? (stage ? p->cbuf_ps : p->cbuf_vs) : NULL;
+		if (!p || !d || (!stage && location >= 0x10000) ||
+		    (size_t)off + (size_t)count * 48 > p->cbufsize) {
+			if (p)
+				shim_set_error(GL_INVALID_VALUE);
+			return;
+		}
+		d += off;
+		for (GLsizei i = 0; i < count; i++) {
+			memcpy(d + i * 48 + 0, value + i * 9 + 0, 12);
+			memcpy(d + i * 48 + 16, value + i * 9 + 3, 12);
+			memcpy(d + i * 48 + 32, value + i * 9 + 6, 12);
+		}
 	}
 }
 
@@ -4243,8 +4312,9 @@ void glBindFramebuffer(GLenum target, GLuint framebuffer) {
 	}
 	/* Make the color writes visible to the sampler before the next draw
 	 * samples the attached texture. */
-	if (g.cur_fbo != 0 && framebuffer == 0)
+	if (g.cur_fbo != 0 && framebuffer == 0) {
 		gnmDrawCmdWaitGraphicsWrite(&g.cmd, GNM_ACQUIRE_TARGET_CB0);
+	}
 	g.cur_fbo = framebuffer;
 	/* The color target is part of the cached GNM state. */
 	g.draw.valid = 0;
@@ -4319,8 +4389,9 @@ void glFramebufferTexture2D(GLenum target, GLenum attachment, GLenum textarget,
 		shim_set_error(GL_INVALID_OPERATION);
 		return;
 	}
-	if (fb->rt_valid && fb->texid == texture)
+	if (fb->rt_valid && fb->texid == texture) {
 		return;
+	}
 	fb->rt_valid = 0;
 	fb->texid = 0;
 	if (!fbo_make_color_texture(fb, t)) {

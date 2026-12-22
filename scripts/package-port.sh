@@ -38,6 +38,11 @@ PS4_DIAG="${PS4_DIAG:-ON}"
 CONTENT_ID="${CONTENT_ID:-IV0000-FGNM00012_00-KODIGNM000000000}"
 TITLE_ID="${TITLE_ID:-FGNM00012}"
 TITLE="${TITLE:-KODI}"
+# Default to the source line in VERSION (0.1.6-alpha-1) instead of a
+# placeholder: the PKG name and the SFO APP_VER must identify the build.
+if [[ -z "${VERSION:-}" && -f "$REPO_ROOT/VERSION" ]]; then
+  VERSION="$(tr -d '[:space:]' < "$REPO_ROOT/VERSION")"
+fi
 VERSION="${VERSION:-0.0.1}"
 JOBS="${JOBS:-$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)}"
 if command -v sha256sum >/dev/null 2>&1; then

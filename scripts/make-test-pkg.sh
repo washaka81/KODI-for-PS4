@@ -32,21 +32,14 @@ mkdir -p "$STAGE/sce_sys/about" "$STAGE/sce_module"
 cp "$EBOOT" "$STAGE/eboot.bin"
 cp "$ROOT_DIR/packaging/icon0.png" "$STAGE/sce_sys/icon0.png"
 
-SDK_SAMPLE_DIR="$PS4SDK/samples/graphics"
-copy_sample_file() {
-  local rel="$1" dest="$2"
-  if [[ -f "$SDK_SAMPLE_DIR/$rel" ]]; then cp "$SDK_SAMPLE_DIR/$rel" "$dest"; return; fi
-  local sample_pkg tmp
-  sample_pkg="$(find "$PS4SDK/samples" -name '*.pkg' | head -1)"
-  [[ -n "$sample_pkg" ]] || { echo "ERROR: no OpenOrbis sample package found for $rel" >&2; exit 1; }
-  tmp="$(mktemp -d)"
-  "$TOOLS/PkgTool.Core" pkg_extract "$sample_pkg" "$tmp" >/dev/null
-  cp "$tmp/uroot/$rel" "$dest"; rm -rf "$tmp"
-}
-copy_sample_file "sce_sys/keystone" "$STAGE/sce_sys/keystone"
-copy_sample_file "sce_sys/about/right.sprx" "$STAGE/sce_sys/about/right.sprx"
-copy_sample_file "sce_module/libc.prx" "$STAGE/sce_module/libc.prx"
-copy_sample_file "sce_module/libSceFios2.prx" "$STAGE/sce_module/libSceFios2.prx"
+"$ROOT_DIR/scripts/copy-ps4-sdk-file.sh" "$PS4SDK" \
+  "sce_sys/keystone" "$STAGE/sce_sys/keystone" --optional
+"$ROOT_DIR/scripts/copy-ps4-sdk-file.sh" "$PS4SDK" \
+  "sce_sys/about/right.sprx" "$STAGE/sce_sys/about/right.sprx"
+"$ROOT_DIR/scripts/copy-ps4-sdk-file.sh" "$PS4SDK" \
+  "sce_module/libc.prx" "$STAGE/sce_module/libc.prx"
+"$ROOT_DIR/scripts/copy-ps4-sdk-file.sh" "$PS4SDK" \
+  "sce_module/libSceFios2.prx" "$STAGE/sce_module/libSceFios2.prx"
 
 SFO="$STAGE/sce_sys/param.sfo"
 "$TOOLS/PkgTool.Core" sfo_new "$SFO"
@@ -62,8 +55,11 @@ SFO="$STAGE/sce_sys/param.sfo"
 "$TOOLS/PkgTool.Core" sfo_setentry "$SFO" FORMAT --type Utf8 --maxsize 4 --value obs
 "$TOOLS/PkgTool.Core" sfo_setentry "$SFO" VERSION --type Utf8 --maxsize 8 --value "01.00"
 
+FILES=(eboot.bin sce_sys/about/right.sprx sce_sys/param.sfo sce_sys/icon0.png
+       sce_module/libc.prx sce_module/libSceFios2.prx)
+[[ -f "$STAGE/sce_sys/keystone" ]] && FILES+=(sce_sys/keystone)
 "$TOOLS/create-gp4" -out="$STAGE/t.gp4" --content-id="$CID" \
-  --files "eboot.bin sce_sys/about/right.sprx sce_sys/param.sfo sce_sys/icon0.png sce_sys/keystone sce_module/libc.prx sce_module/libSceFios2.prx" >/dev/null
+  --files "${FILES[*]}" >/dev/null
 "$TOOLS/PkgTool.Core" pkg_build "$STAGE/t.gp4" "$(dirname "$PKG")" >/dev/null
 rm -rf "$STAGE"
 ls -la "$PKG"
